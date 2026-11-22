@@ -85,6 +85,38 @@ def test_widened_vae_starts_as_the_pretrained_one():
     assert a.channels == 4 and a(torch.rand(2, 4, 8, 8) + 0.1)[0].shape[1] == 4
 
 
+def test_copy_start_of_a_fourth_channel():
+    from diffusers import AutoencoderKLWan
+
+    from windinet.wan.vae.model import widen_io
+
+    torch.manual_seed(0)
+    vae = AutoencoderKLWan(base_dim=8, num_res_blocks=1, dim_mult=[1, 1, 1, 1], z_dim=4).eval()
+    w_in, w_out, b_out = (t.detach().clone() for t in (vae.encoder.conv_in.weight, *vae.decoder.conv_out.parameters()))
+    widen_io(vae, 4, copy=True)
+    torch.testing.assert_close(vae.encoder.conv_in.weight[:, :3], w_in * 3 / 4)
+    torch.testing.assert_close(vae.encoder.conv_in.weight[:, 3:], w_in.mean(1, keepdim=True) * 3 / 4)
+    torch.testing.assert_close(vae.decoder.conv_out.weight, torch.cat([w_out, w_out.mean(0, keepdim=True)]))
+    torch.testing.assert_close(vae.decoder.conv_out.bias, torch.cat([b_out, b_out.mean(0, keepdim=True)]))
+    with torch.no_grad():
+        y = vae.decode(vae.encode(torch.randn(1, 4, 5, 16, 16)).latent_dist.mode()).sample
+    assert y.shape[1] == 4 and y.isfinite().all()
+
+
+def test_zero_start_is_the_default_and_keeps_the_pretrained_slots(tmp_path):
+    from windinet.wan.vae.model import WanVAE
+
+    _tiny_vae(tmp_path)
+    kws = ({}, {"channels": 4}, {"channels": 4, "channel_init": "zero"})
+    three, default, zero = (WanVAE("cpu", repo=str(tmp_path), **kw).vae for kw in kws)
+    for a, b in zip(default.state_dict().values(), zero.state_dict().values(), strict=True):
+        assert torch.equal(a, b)
+    w_in, (w_out, b_out) = zero.encoder.conv_in.weight, zero.decoder.conv_out.parameters()
+    assert torch.equal(w_in[:, :3], three.encoder.conv_in.weight) and w_in[:, 3].abs().max() == 0
+    assert torch.equal(w_out[:3], three.decoder.conv_out.weight) and w_out[3].abs().max() == 0
+    assert torch.equal(b_out[:3], three.decoder.conv_out.bias) and b_out[3] == 0
+
+
 def _tiny_vae(tmp_path, train="none", latent_channels=16):
     """A randomly initialised Wan VAE of few channels on the CPU, with latents_mean 0.1 and latents_std 2."""
     from diffusers import AutoencoderKLWan

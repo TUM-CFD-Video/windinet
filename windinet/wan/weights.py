@@ -63,6 +63,7 @@ def run_vaes(run: Path, device: torch.device, channels: int, **kw) -> list:
     cfg = yaml.safe_load((run / "config.yaml").read_text())
     n = len(cfg["adapter"]["groups"]) if cfg["train"].get("vae_per_group") else 1
     latent = cfg.get("latent_channels", 16)
-    vaes = [WanVAE(device, channels=channels, latent_channels=latent, **kw) for _ in range(n)]
+    init = cfg.get("channel_init", "zero")  # a frozen part keeps its start: vae.pt holds only the trained tensors
+    vaes = [WanVAE(device, channels=channels, latent_channels=latent, channel_init=init, **kw) for _ in range(n)]
     load_weights(run, None, vaes, device)  # a frozen VAE's run has no vae.pt: the pretrained one
     return vaes

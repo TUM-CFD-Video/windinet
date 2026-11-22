@@ -29,3 +29,9 @@ def test_log_metrics_exploding_mean(capsys):
     out = capsys.readouterr().out
     assert "(median 0.081)" in out and "| median     p 0.051  u 0.094  v 0.210" in out
     assert max(len(w) for w in out.split()) <= 11
+
+
+def test_log_metrics_latents(capsys):
+    latents = {"latent_mean_abs": 0.12, "latent_std_mean": 0.98, "latent_drift": 0.05, "latent_kl": 1234.5}
+    log_metrics("val 30", {"vrmse_mean": 0.3, "vrmse_pressure": 0.3} | latents)
+    assert "| latents    |mean| 0.120  std 0.980  drift 0.050  KL 1.23e+03" in capsys.readouterr().out

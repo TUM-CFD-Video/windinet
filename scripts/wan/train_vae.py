@@ -119,6 +119,7 @@ def build(cfg: VaeStageConfig, train_ids: list[str], device: torch.device) -> tu
         t = cfg.train
         checkpointing = t.checkpointing and t.vae_parts != "none"
         kw = {"channels": adapter.channels, "latent_channels": cfg.latent_channels, "precision": t.precision}
+        kw["channel_init"] = cfg.channel_init
         vaes = [WanVAE(device, train=t.vae_parts, checkpointing=checkpointing, **kw) for _ in range(n_vaes)]
     loaded = yaml.safe_load((Path(cfg.load) / "config.yaml").read_text()) if cfg.load else {}
     if cfg.load:
@@ -255,8 +256,16 @@ def main(
         val = val_loader.dataset
         reads = DataLoader(range(len(val)), None, num_workers=cfg.data.num_workers, collate_fn=val.variance)
         variances = dict(zip(val.ids, reads, strict=True))
-    init, *_ = evaluate(adapter, val_loader, vaes, *val_args, spec=spec, variances=variances, single=single)
-    init.pop("per_sim", None)  # the test's alone
+
+    def validate() -> dict:
+        """Validation metrics and, with a VAE on frames, the latent statistics (latent_stats on its first sims)."""
+        metrics, *_ = evaluate(adapter, val_loader, vaes, *val_args, spec=spec, variances=variances, single=single)
+        metrics.pop("per_sim", None)  # the test's alone
+        if vaes and not rollouts:
+            metrics |= latent_stats(adapter, val_loader, vaes, start_vaes, single=single)
+        return metrics
+
+    init = validate()
     log_metrics("init", init)
     best = (init["vrmse_mean"], 0, init)  # validation vrmse_mean, step and metrics of the saved weights
     if rank == 0:
@@ -301,8 +310,7 @@ def main(
                 f"{sum(s['seconds'] for s in recent) / len(recent):.2f} s/update",
             )
         if step % cfg.train.eval_every == 0 or step == cfg.train.steps:
-            metrics, *_ = evaluate(adapter, val_loader, vaes, *val_args, spec=spec, variances=variances, single=single)
-            metrics.pop("per_sim", None)
+            metrics = validate()
             if w0:
                 metrics["vae_drift"] = rel_change(vae_params, w0)
             history.append({"step": step, "train": {k: result[k] for k in ("rmse", "h1", "latent", "kl")}, **metrics})

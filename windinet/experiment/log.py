@@ -79,6 +79,10 @@ def log_metrics(tag: str, metrics: dict[str, float], loss: float | None = None, 
     if "power_high_mean" in metrics:
         power = "  ".join(f"{b} {num(metrics[f'power_{b}_mean'], '.2f')}" for b in BINS)
         lines.append(f"{pad} | power      {power}  (prediction / truth, 1 = no blur)")
+    if "latent_kl" in metrics:
+        stats = f"|mean| {num(metrics['latent_mean_abs'])}  std {num(metrics['latent_std_mean'])}"
+        drift = f"drift {num(metrics['latent_drift'])}  KL {num(metrics['latent_kl'], '.3g')}"
+        lines.append(f"{pad} | latents    {stats}  {drift}")
     if "teacher_cos" in metrics:
         close = f"velocity cos {num(metrics['teacher_cos'], '.4f')}  rel MSE {num(metrics['teacher_rel_mse'], '.4f')}"
         lines.append(f"{pad} | teacher    {close} (fixed val batch)")

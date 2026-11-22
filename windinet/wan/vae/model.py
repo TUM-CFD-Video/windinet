@@ -25,8 +25,8 @@ TEMPORAL = 4  # frames per latent frame
 class WanVAE:
     """`train`: 'none' (frozen), 'io' (encoder.conv_in and decoder.conv_out, the field interface), 'decoder'
     (decoder + post_quant_conv, latents unchanged) or 'all'. `channels` > 3: the VAE reads and writes that many
-    channels (`widen_io`); `latent_channels` > 16: that many latent channels (`widen_latents`), the widened layers
-    in the io group. `checkpointing`:
+    channels (`widen_io`, the new ones started by `channel_init`); `latent_channels` > 16: that many latent channels
+    (`widen_latents`), the widened layers in the io group. `checkpointing`:
     recompute the blocks in backward (memory for time). `precision` 'mixed': bf16 autocast inside encode and decode
     when gradients flow, fp32 weights and outputs."""
 
@@ -38,6 +38,7 @@ class WanVAE:
         train: str = "none",
         channels: int = 3,
         latent_channels: int = 16,
+        channel_init: str = "zero",
         checkpointing: bool = False,
         precision: str = "fp32",
     ):
@@ -45,7 +46,7 @@ class WanVAE:
         vae = AutoencoderKLWan.from_pretrained(repo, subfolder="vae", torch_dtype=dtype)
         self.copies = latent_channels // vae.config.z_dim  # of Wan's 16 channels; the config keeps its 16 statistics
         if channels > 3:
-            widen_io(vae, channels)
+            widen_io(vae, channels, channel_init == "copy")
         widened = ()
         if self.copies > 1:
             widen_latents(vae, latent_channels)
@@ -103,15 +104,24 @@ class WanVAE:
         return rgb.to(self.dtype)  # fp32 for the adapter's atanh near +-1
 
 
-def widen_io(vae: AutoencoderKLWan, channels: int) -> None:
-    """Zero-initialised extra input slots of encoder.conv_in and output slots of decoder.conv_out: on the first three
-    channels the widened VAE is the pretrained one, the new channels start ignored and decoded as zero."""
+def widen_io(vae: AutoencoderKLWan, channels: int, copy: bool = False) -> None:
+    """Extra input slots of encoder.conv_in and output slots of decoder.conv_out. Zero: on the first three channels
+    the widened VAE is the pretrained one, the new channels start ignored and decoded as zero. `copy`: each new slot
+    is the mean of the pretrained ones, the inputs scaled by 3 / channels so equal channels meet the pretrained conv."""
     for conv, dim in ((vae.encoder.conv_in, 1), (vae.decoder.conv_out, 0)):
-        extra = channels - conv.weight.shape[dim]
-        conv.weight = nn.Parameter(pad(conv.weight, [0, 0] * (conv.weight.ndim - 1 - dim) + [0, extra]))
+        scale = conv.weight.shape[1] / channels if copy and dim else 1
+        conv.weight = nn.Parameter(_widen(conv.weight.data, dim, channels, copy) * scale)
         if dim == 0:
-            conv.bias = nn.Parameter(pad(conv.bias, (0, extra)))
+            conv.bias = nn.Parameter(_widen(conv.bias.data, 0, channels, copy))
         conv.in_channels, conv.out_channels = conv.weight.shape[1], conv.weight.shape[0]
+
+
+def _widen(t: torch.Tensor, dim: int, size: int, copy: bool) -> torch.Tensor:
+    """`t` grown to `size` along `dim` with zeros or with copies of its mean along `dim`."""
+    shape = list(t.shape)
+    shape[dim] = size - t.shape[dim]
+    new = t.mean(dim, keepdim=True).expand(shape) if copy else t.new_zeros(shape)
+    return torch.cat([t, new], dim)
 
 
 def widen_latents(vae: AutoencoderKLWan, channels: int) -> None:

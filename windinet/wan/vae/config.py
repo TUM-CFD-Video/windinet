@@ -221,6 +221,12 @@ class VaeStageConfig(_Stage):
         "ones that the decoder ignores (model.widen_latents), so the round trip starts as the pretrained one; the "
         "widened layers train at train.io_lr; > 16 needs train.vae_parts all",
     )
+    channel_init: Literal["zero", "copy"] = Field(
+        default="zero",
+        description="VAE field channels beyond three (an adapter group of four fields): 'zero' starts them ignored and "
+        "decoded as zero, 'copy' as the mean of the pretrained channels with the encoder inputs scaled by 3 / channels "
+        "(model.widen_io)",
+    )
     data: DataConfig
     adapter: AdapterConfig = AdapterConfig()
     loss: LossConfig = LossConfig()
