@@ -1,0 +1,1 @@
+Test VRMSE (60 sims, whole trajectories, deterministic latents) of res256/quad32/s4 with latent channels 16..31 or 0..15 replaced before decoding by their per-clip channel mean or by 0, plus weight norms of the widened layers and the correlation of latent channel i with i + 16 (job 23942984, script /scratch/project_465003416/lc_work/tmp/zero_extra/zero_extra.py).

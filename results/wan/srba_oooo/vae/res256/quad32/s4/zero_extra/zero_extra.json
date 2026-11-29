@@ -1,0 +1,62 @@
+{
+ "run": "res256/quad32/s4",
+ "job": 23942984,
+ "code": "5b98d68 (snapshot) + /scratch/project_465003416/lc_work/tmp/zero_extra/zero_extra.py",
+ "sims": 60,
+ "replacement": "normalised latents before decoding; mean = per-channel mean over the clip (whole 25-frame trajectory), zero = 0",
+ "test_vrmse": {
+  "as_is": {
+   "mean": 0.07016,
+   "pressure": 0.03899,
+   "velocityX": 0.02593,
+   "velocityY": 0.17196,
+   "log_density": 0.04375,
+   "lola_mean": 0.07142
+  },
+  "extra_mean": {
+   "mean": 0.07056,
+   "pressure": 0.0393,
+   "velocityX": 0.02628,
+   "velocityY": 0.17254,
+   "log_density": 0.04413,
+   "lola_mean": 0.07184
+  },
+  "extra_zero": {
+   "mean": 0.07107,
+   "pressure": 0.0398,
+   "velocityX": 0.02666,
+   "velocityY": 0.17339,
+   "log_density": 0.04444,
+   "lola_mean": 0.07233
+  },
+  "base_mean": {
+   "mean": 1.06032,
+   "pressure": 1.02815,
+   "velocityX": 1.00399,
+   "velocityY": 1.17127,
+   "log_density": 1.03789,
+   "lola_mean": 1.0479
+  },
+  "base_zero": {
+   "mean": 1.14182,
+   "pressure": 1.16197,
+   "velocityX": 1.1176,
+   "velocityY": 1.21971,
+   "log_density": 1.068,
+   "lola_mean": 1.1391
+  }
+ },
+ "weights": {
+  "decoder_effective_ratio": 0.0702,
+  "post_quant_conv_column_ratio": 0.9556,
+  "post_quant_conv_offdiagonal_ratio": 0.0438,
+  "decoder_conv_in_column_ratio": 0.0662,
+  "encoder_copy_distance": 0.4519,
+  "encoder_drift_base": 0.0877,
+  "encoder_drift_extra": 0.4485
+ },
+ "latents": {
+  "latent_corr_mean": 0.5781,
+  "latent_std_ratio": 0.2372
+ }
+}
