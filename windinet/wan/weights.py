@@ -51,19 +51,26 @@ def load_weights(run: Path, adapter: GroupedAdapter | None, vaes: list, device: 
     for i, vae in enumerate(vaes):
         for name in (vae_file(i, len(vaes)), "vae.pt"):
             if (run / name).exists():
-                vae.vae.load_state_dict(torch.load(run / name, map_location=device), strict=False)
+                state = torch.load(run / name, map_location=device)
+                if unknown := vae.vae.load_state_dict(state, strict=False).unexpected_keys:  # e.g. decoder blocks
+                    raise RuntimeError(f"{run / name} has tensors the VAE lacks: {unknown[:4]}")
                 break
 
 
 def run_vaes(run: Path, device: torch.device, channels: int, **kw) -> list:
     """The VAEs of a VAE-stage run with its fine-tuned weights, frozen unless `kw` says otherwise: one per adapter group
-    with train.vae_per_group, latent_channels from its config.yaml (runs before these fields: one, 16)."""
+    with train.vae_per_group, shaped by its config.yaml (`vae_shape`)."""
     from windinet.wan.vae.model import WanVAE  # diffusers only when a VAE is used
 
     cfg = yaml.safe_load((run / "config.yaml").read_text())
     n = len(cfg["adapter"]["groups"]) if cfg["train"].get("vae_per_group") else 1
-    latent = cfg.get("latent_channels", 16)
-    init = cfg.get("channel_init", "zero")  # a frozen part keeps its start: vae.pt holds only the trained tensors
-    vaes = [WanVAE(device, channels=channels, latent_channels=latent, channel_init=init, **kw) for _ in range(n)]
+    vaes = [WanVAE(device, channels=channels, **vae_shape(cfg), **kw) for _ in range(n)]
     load_weights(run, None, vaes, device)  # a frozen VAE's run has no vae.pt: the pretrained one
     return vaes
+
+
+def vae_shape(cfg: dict) -> dict:
+    """The WanVAE arguments a run's config fixes; a field the run predates keeps WanVAE's default. channel_init too: a
+    frozen part keeps its start, vae.pt holds only the trained tensors."""
+    keys = ("latent_channels", "channel_init", "decoder_attention", "decoder_resblocks")
+    return {k: cfg[k] for k in keys if k in cfg}

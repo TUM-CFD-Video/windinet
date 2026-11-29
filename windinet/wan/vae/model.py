@@ -9,9 +9,11 @@ transformer, so natural-video latents look like N(0, 1) per channel); `decode` u
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 
 import torch
 from diffusers import AutoencoderKLWan
+from diffusers.models.autoencoders.autoencoder_kl_wan import WanAttentionBlock, WanCausalConv3d, WanResidualBlock
 from torch import nn
 from torch.nn.functional import pad
 from torch.utils.checkpoint import checkpoint
@@ -26,9 +28,10 @@ class WanVAE:
     """`train`: 'none' (frozen), 'io' (encoder.conv_in and decoder.conv_out, the field interface), 'decoder'
     (decoder + post_quant_conv, latents unchanged) or 'all'. `channels` > 3: the VAE reads and writes that many
     channels (`widen_io`, the new ones started by `channel_init`); `latent_channels` > 16: that many latent channels
-    (`widen_latents`), the widened layers in the io group. `checkpointing`:
-    recompute the blocks in backward (memory for time). `precision` 'mixed': bf16 autocast inside encode and decode
-    when gradients flow, fp32 weights and outputs."""
+    (`widen_latents`); the widened layers in the io group. `decoder_attention`, `decoder_resblocks`: decoder up
+    blocks that get a zero-initialised attention or residual block on their input, in the io group.
+    `checkpointing`: recompute the blocks in backward (memory for time). `precision` 'mixed': bf16 autocast inside
+    encode and decode when gradients flow, fp32 weights and outputs."""
 
     def __init__(
         self,
@@ -41,6 +44,8 @@ class WanVAE:
         channel_init: str = "zero",
         checkpointing: bool = False,
         precision: str = "fp32",
+        decoder_attention: Sequence[int] = (),
+        decoder_resblocks: Sequence[int] = (),
     ):
         # fp32 on purpose: the Wan pipeline keeps its VAE in fp32
         vae = AutoencoderKLWan.from_pretrained(repo, subfolder="vae", torch_dtype=dtype)
@@ -51,13 +56,14 @@ class WanVAE:
         if self.copies > 1:
             widen_latents(vae, latent_channels)
             widened = (vae.encoder.conv_out, vae.quant_conv, vae.post_quant_conv, vae.decoder.conv_in)
+        widened += add_decoder_blocks(vae, decoder_attention, decoder_resblocks)
         self.vae = vae.to(device).eval().requires_grad_(False)
         io = (vae.encoder.conv_in, vae.decoder.conv_out)  # the field interface: its own lr in the VAE stage
         trainable = {"none": [], "io": io, "decoder": [vae.decoder, vae.post_quant_conv], "all": [vae]}[train]
         for module in trainable:
             module.requires_grad_(True)
         self.trainable_params = [p for p in vae.parameters() if p.requires_grad]
-        # widened latent layers too: their new weights start at zero or as copies and need the higher lr
+        # widened latent layers and new decoder blocks too: they start at zero or as copies and need the higher lr
         self.io_params = [p for m in (*io, *widened) for p in m.parameters() if p.requires_grad]
         if precision == "mixed":  # bf16 rounding of the output, amplified by the adapter's atanh, wrecks conv_out
             for conv in io:
@@ -142,6 +148,40 @@ def widen_latents(vae: AutoencoderKLWan, channels: int) -> None:
     conv.weight = nn.Parameter(pad(conv.weight, [0, 0] * 3 + [0, channels - n]))
     for c in (vae.encoder.conv_out, vae.quant_conv, vae.post_quant_conv, conv):
         c.in_channels, c.out_channels = c.weight.shape[1], c.weight.shape[0]
+
+
+def add_decoder_blocks(vae: AutoencoderKLWan, attention: Sequence[int], resblocks: Sequence[int]) -> tuple:
+    """An attention or residual block on the input of these decoder up blocks, its last layer zeroed so the decoder
+    starts as it was; saved as decoder.up_blocks.<i>.attention or .resblock. Returns the new blocks."""
+    ups = vae.decoder.up_blocks
+    dims = [b.in_dim for b in ups]
+    new = [_prepend(ups[i], "resblock", _zeroed(WanResidualBlock(dims[i], dims[i]), "conv2")) for i in resblocks]
+    new += [_prepend(ups[i], "attention", _zeroed(WanAttentionBlock(dims[i]), "proj")) for i in attention]
+    # decode sizes its causal-conv cache by this count, taken when the VAE was built
+    vae._cached_conv_counts["decoder"] = sum(isinstance(m, WanCausalConv3d) for m in vae.decoder.modules())
+    return tuple(new)
+
+
+def _zeroed(module: nn.Module, last: str) -> nn.Module:
+    layer = getattr(module, last)
+    nn.init.zeros_(layer.weight)
+    nn.init.zeros_(layer.bias)
+    return module
+
+
+def _prepend(block: nn.Module, name: str, module: nn.Module) -> nn.Module:
+    """`module` runs on the input of `block`; a residual block takes its slots of the frame cache first."""
+    block.add_module(name, module)
+    forward = block.forward
+    cached = isinstance(module, WanResidualBlock)
+
+    def run(x, feat_cache=None, feat_idx=[0], **kw):  # noqa: B006 (the diffusers block signature)
+        # attention returns permuted strides; contiguous keeps the decode bit-exact
+        x = module(x, feat_cache, feat_idx) if cached else module(x).contiguous()
+        return forward(x, feat_cache, feat_idx, **kw)
+
+    block.forward = run
+    return module
 
 
 def _copy_rows(conv: nn.Conv3d, index: torch.Tensor) -> None:

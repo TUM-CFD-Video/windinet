@@ -50,7 +50,7 @@ from windinet.wan.figures import save_adapter_rgb, save_examples, save_panel, sa
 from windinet.wan.vae.config import TrainConfig, VaeStageConfig
 from windinet.wan.vae.evaluate import evaluate, latent_stats, render
 from windinet.wan.vae.loss import loss_terms
-from windinet.wan.weights import load_weights, save_weights, vae_file
+from windinet.wan.weights import load_weights, save_weights, vae_file, vae_shape
 
 
 def loader(
@@ -118,8 +118,7 @@ def build(cfg: VaeStageConfig, train_ids: list[str], device: torch.device) -> tu
         n_vaes = len(cfg.adapter.groups) if cfg.train.vae_per_group else 1
         t = cfg.train
         checkpointing = t.checkpointing and t.vae_parts != "none"
-        kw = {"channels": adapter.channels, "latent_channels": cfg.latent_channels, "precision": t.precision}
-        kw["channel_init"] = cfg.channel_init
+        kw = {"channels": adapter.channels, "precision": t.precision, **vae_shape(cfg.model_dump())}
         vaes = [WanVAE(device, train=t.vae_parts, checkpointing=checkpointing, **kw) for _ in range(n_vaes)]
     loaded = yaml.safe_load((Path(cfg.load) / "config.yaml").read_text()) if cfg.load else {}
     if cfg.load:
@@ -138,11 +137,12 @@ def build(cfg: VaeStageConfig, train_ids: list[str], device: torch.device) -> tu
     return adapter, vaes
 
 
-def start_copies(vaes: list, channels: int, latent_channels: int, device: torch.device) -> list:
-    """Frozen copies of the VAEs as the run starts: the reference of the latent drift."""
+def start_copies(vaes: list, device: torch.device, **kw) -> list:
+    """Frozen copies of the VAEs as the run starts, built with the WanVAE arguments `kw`: the reference of the latent
+    drift."""
     from windinet.wan.vae.model import WanVAE
 
-    copies = [WanVAE(device, channels=channels, latent_channels=latent_channels) for _ in vaes]
+    copies = [WanVAE(device, **kw) for _ in vaes]
     for c, v in zip(copies, vaes, strict=True):
         c.vae.load_state_dict(v.vae.state_dict())
     return copies
@@ -247,7 +247,7 @@ def main(
     )
 
     adapter, vaes = build(cfg, train_ids, device)
-    start_vaes = start_copies(vaes, adapter.channels, cfg.latent_channels, device)
+    start_vaes = start_copies(vaes, device, channels=adapter.channels, **vae_shape(cfg.model_dump()))
     clip, spec, single = cfg.data.clip_len, cfg.data.spec, cfg.data.eval_single_frames
     rollouts = bool(cfg.data.latents)
     val_args = (None, cfg.data.frame_stride, True) if rollouts else (clip,)  # rollouts: whole trajectories

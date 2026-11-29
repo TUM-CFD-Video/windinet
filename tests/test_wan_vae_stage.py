@@ -561,3 +561,49 @@ def test_index_and_log_show_the_dataset_symbols(tmp_path, capsys):
     assert "| p | u | v | ln ρ |" in head and "| 0.100 | 0.200 | 0.300 | 0.400 |" in row
     log_metrics("val", final)
     assert "per field  p 0.100  u 0.200  v 0.300  ln ρ 0.400" in capsys.readouterr().out
+
+
+def test_zeroed_decoder_blocks_start_as_the_plain_decoder_and_reload(tmp_path):
+    from windinet.wan.vae.model import WanVAE
+    from windinet.wan.weights import run_vaes, save_weights
+
+    plain = _tiny_vae(tmp_path)
+    z = torch.randn(1, 16, 3, 4, 4)  # three latent frames: the chunked decode through the causal frame cache
+    with torch.no_grad():
+        ref = plain.decode(z)
+    adapter = GroupedAdapter([["density", "momentum_x", "momentum_y"]], STATS, EULERMQ)
+    for field in ("decoder_attention", "decoder_resblocks"):
+        vae = WanVAE("cpu", repo=str(tmp_path), train="decoder", checkpointing=True, **{field: [0, 1, 2, 3]})
+        out = vae.decode(z)  # with gradients: through the checkpointed blocks
+        assert torch.equal(out, ref)
+        out.square().mean().backward()
+        new = {n: p for n, p in vae.vae.named_parameters() if ".attention." in n or ".resblock." in n}
+        assert new and all(any(p is q for q in vae.io_params) for p in new.values())  # trained, at io_lr if set
+        zeroed = [p for n, p in new.items() if n.endswith(("attention.proj.weight", "resblock.conv2.weight"))]
+        assert len(zeroed) == 4 and all(p.grad.abs().sum() > 0 for p in zeroed)
+        with torch.no_grad():
+            for p in new.values():
+                p.add_(torch.randn_like(p) * 0.1)
+            out = vae.decode(z)
+        assert not torch.equal(out, ref)
+        run = tmp_path / field
+        run.mkdir()
+        config = {field: [0, 1, 2, 3], "adapter": {"groups": [[]]}, "train": {}}
+        (run / "config.yaml").write_text(yaml.safe_dump(config))
+        save_weights(run, adapter, [vae], None)
+        with torch.no_grad():
+            assert torch.equal(run_vaes(run, "cpu", 3, repo=str(tmp_path))[0].decode(z), out)
+        with pytest.raises(RuntimeError, match="lacks"):
+            load_weights(run, None, [plain], torch.device("cpu"))
+
+
+def test_decoder_blocks_need_a_trained_decoder():
+    data = {"h5_path": "x", "stats_json": "x"}
+    for field in ("decoder_attention", "decoder_resblocks"):
+        with pytest.raises(ValueError, match="vae_parts decoder or all"):
+            VaeStageConfig(name="x", description="x", data=data, train={"vae_parts": "io"}, **{field: [2]})
+        VaeStageConfig(name="x", description="x", data=data, train={"steps": 0}, **{field: [2]})  # evaluation only
+        with pytest.raises(ValueError, match="twice"):
+            VaeStageConfig(name="x", description="x", data=data, train={"vae_parts": "decoder"}, **{field: [2, 2]})
+        with pytest.raises(ValueError, match="vae wan"):
+            VaeStageConfig(name="x", description="x", data=data, vae="none", train={"steps": 0}, **{field: [2]})

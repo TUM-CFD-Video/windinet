@@ -181,7 +181,8 @@ class TrainConfig(_Base):
     io_lr: float | None = Field(
         default=None,
         description="peak lr of the VAE's in and out convolutions (the field interface) and, with latent_channels > "
-        "16, of the widened latent layers; None = vae_lr",
+        "16, of the widened latent layers, and of the new decoder blocks (decoder_attention, decoder_resblocks); "
+        "None = vae_lr",
     )
     warmup_steps: int = Field(
         default=0,
@@ -227,6 +228,17 @@ class VaeStageConfig(_Stage):
         "decoded as zero, 'copy' as the mean of the pretrained channels with the encoder inputs scaled by 3 / channels "
         "(model.widen_io)",
     )
+    decoder_attention: list[Literal[0, 1, 2, 3]] = Field(
+        default=[],
+        description="decoder up blocks (0: 1/8 of the frame size, 1: 1/4, 2: 1/2, 3: full) that get a spatial "
+        "attention block on their input, its output projection zeroed so the decoder starts unchanged "
+        "(model.add_decoder_blocks)",
+    )
+    decoder_resblocks: list[Literal[0, 1, 2, 3]] = Field(
+        default=[],
+        description="decoder up blocks, indexed as decoder_attention, that get an extra residual block on their input, "
+        "its last convolution zeroed",
+    )
     data: DataConfig
     adapter: AdapterConfig = AdapterConfig()
     loss: LossConfig = LossConfig()
@@ -265,6 +277,11 @@ class VaeStageConfig(_Stage):
             raise ValueError(f"latent_channels {self.latent_channels} is not a positive multiple of 16")
         if self.latent_channels > 16 and (self.vae != "wan" or self.train.vae_parts != "all"):
             raise ValueError("latent_channels > 16 needs vae wan and train.vae_parts all: the new channels must train")
+        for key in ("decoder_attention", "decoder_resblocks"):
+            if len(set(blocks := getattr(self, key))) < len(blocks):
+                raise ValueError(f"{key} {blocks} names a block twice")
+            if blocks and (self.vae != "wan" or self.train.steps and self.train.vae_parts not in ("decoder", "all")):
+                raise ValueError(f"{key} needs vae wan and train.vae_parts decoder or all")
         if self.data.eval_single_frames and self.data.latents:
             raise ValueError("data.eval_single_frames changes the round trip, data.latents only decodes")
         return self
