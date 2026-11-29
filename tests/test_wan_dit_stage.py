@@ -20,7 +20,7 @@ from windinet.wan.dit.config import CondConfig, DitStageConfig, ModelConfig
 from windinet.wan.dit.delta import change_stats, from_delta, load_stats, to_delta
 from windinet.wan.dit.flow import clean_estimate, draw_sigmas, frame_sigmas, gated, noised, velocity_target
 from windinet.wan.dit.latents import LatentDataset, condition, latent_id, with_augmentations
-from windinet.wan.dit.model import Modulation, WanDiT, widen_patchify
+from windinet.wan.dit.model import Modulation, WanDiT, init_scratch, scratch_transformer, widen_patchify
 from windinet.wan.dit.rollout import rollout
 from windinet.wan.figures import save_dit_curves
 from windinet.wan.vae.loss import amse, l1_gdl
@@ -151,6 +151,37 @@ def test_scratch_model_has_its_sizes_starts_at_zero_and_reloads(tmp_path):
     sets = ["name=t", "description=t", "latents.dir=z", "model.scratch={}", "model.precision=bf16"]
     with pytest.raises(ValidationError):
         DitStageConfig(**load_config(Path("configs/wan/dit.yaml"), sets))
+
+
+def test_weight_selection_slices_whole_heads_at_matching_rotary_frequencies(monkeypatch):
+    from diffusers import WanTransformer3DModel
+
+    sizes = {"num_layers": 2, "num_attention_heads": 2, "attention_head_dim": 12, "ffn_dim": 40}
+    big = WanTransformer3DModel(  # ffn 157: 40 evenly spaced is every 4th
+        num_attention_heads=4, attention_head_dim=24, ffn_dim=157, num_layers=4, text_dim=32, freq_dim=32
+    )
+    monkeypatch.setattr(WanTransformer3DModel, "load_config", lambda *a, **k: dict(big.config))
+    monkeypatch.setattr(WanTransformer3DModel, "from_pretrained", lambda *a, **k: pytest.fail("pretrained read"))
+    torch.manual_seed(0)
+    plain = scratch_transformer("big", sizes)
+    torch.manual_seed(0)
+    reference = WanTransformer3DModel.from_config(dict(big.config) | sizes)
+    init_scratch(reference)
+    assert all(torch.equal(a, b) for a, b in zip(plain.parameters(), reference.parameters(), strict=True))
+
+    monkeypatch.setattr(WanTransformer3DModel, "from_pretrained", lambda *a, **k: big)
+    small = scratch_transformer("big", sizes, select="spaced")
+    within = torch.tensor([0, 1, 4, 5, 8, 9, 12, 13, 16, 17, 20, 21])  # every second rotary pair of each part
+    width = torch.cat([within, 3 * 24 + within])  # heads 0 and 3
+    assert torch.equal(small.rope.freqs_cos, big.rope.freqs_cos[:, within])
+    block, source = small.blocks[1], big.blocks[3]
+    for name in ["to_q", "to_k", "to_v"]:
+        assert torch.equal(getattr(block.attn1, name).weight, getattr(source.attn1, name).weight[width][:, width])
+    assert torch.equal(block.ffn.net[0].proj.weight, source.ffn.net[0].proj.weight[::4][:, width])
+    assert torch.equal(block.ffn.net[2].weight, source.ffn.net[2].weight[width][:, ::4])
+    time_proj = big.condition_embedder.time_proj.bias.view(6, -1)[:, width].flatten()
+    assert torch.equal(small.condition_embedder.time_proj.bias, time_proj)
+    assert torch.equal(small.proj_out.weight, big.proj_out.weight[:, width])
 
 
 def test_dropout_acts_in_train_mode_only(tmp_path):

@@ -77,6 +77,11 @@ class ModelConfig(_Base):
         description="dropout in the feed-forward of every block, on during the whole training step (also its no-grad "
         "sampler chain with train.unrolled)",
     )
+    select: Literal["first", "spaced"] | None = Field(
+        default=None,
+        description="with model.scratch, weight selection: every weight starts as a slice of the pretrained one, its "
+        "blocks the first num_layers or evenly spaced ones (first and last included); None = random init",
+    )
 
 
 class CondConfig(_Base):
@@ -365,6 +370,8 @@ class DitStageConfig(_Stage):
             raise ValueError("latents.delta: the pixel loss would decode changes, not states; set train.pixel_loss 0")
         if self.model.scratch is not None and (self.distill or self.model.precision == "bf16"):
             raise ValueError("model.scratch: the teacher would be built at the student's sizes, bf16 would cast all")
+        if self.model.select and self.model.scratch is None:
+            raise ValueError("model.select slices the pretrained weights into a smaller model: needs model.scratch")
         if self.train.pixel_loss and self.train.history_noise is not None:
             raise ValueError("train.pixel_loss needs one sigma per latent: train.history_noise None")
         return self

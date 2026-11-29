@@ -17,6 +17,7 @@ from transformers import T5TokenizerFast, UMT5EncoderModel
 
 from windinet.wan import REPO
 from windinet.wan.dit.prune import shrink
+from windinet.wan.dit.select import select_weights
 
 
 def encode_text(prompts: list[str], device: torch.device | str, repo: str = REPO, max_len: int = 512) -> torch.Tensor:
@@ -74,6 +75,20 @@ def init_scratch(transformer: WanTransformer3DModel) -> None:
     nn.init.zeros_(transformer.proj_out.weight)
 
 
+def scratch_transformer(repo: str, sizes: dict, select: str | None = None) -> WanTransformer3DModel:
+    """Wan's config with `sizes` replaced, Wan's random init; `select`: every weight sliced from the pretrained one."""
+    config = WanTransformer3DModel.load_config(repo, subfolder="transformer", local_files_only=True)
+    transformer = WanTransformer3DModel.from_config(config | sizes)
+    init_scratch(transformer)
+    if select:  # read on the CPU in fp32, freed after slicing; forked so the run draws as the scratch one
+        with torch.random.fork_rng(devices=[]):
+            pretrained = WanTransformer3DModel.from_pretrained(
+                repo, subfolder="transformer", torch_dtype=torch.float32, local_files_only=True
+            )
+        select_weights(transformer, pretrained, select)
+    return transformer
+
+
 class Modulation:
     """Forward hook on Wan's time embedding: adds `offset` [B, dim] (gamma through adaLN) when one is set; the
     embedding is [B, dim] or, with per-token timesteps, [B, L, dim]."""
@@ -94,7 +109,8 @@ def autocast(precision: str, device: torch.device) -> torch.autocast:
 class WanDiT:
     """The pretrained transformer (or fine-tuned weights from a state file) with Wan's scheduler at time shift `shift`;
     `num_latents` latents per sample enter stacked in the channels (`widen_patchify`). `scratch`: Wan's config with
-    these sizes replaced, randomly initialised; `dropout`: in every block's feed-forward, active in train mode only."""
+    these sizes replaced, randomly initialised or with `select` sliced from the pretrained weights; `dropout`: in
+    every block's feed-forward, active in train mode only."""
 
     def __init__(
         self,
@@ -109,15 +125,14 @@ class WanDiT:
         pruned: dict | None = None,
         scratch: dict | None = None,
         dropout: float = 0.0,
+        select: str | None = None,
     ):
         if scratch is None:  # local_files_only: the sharded loader would otherwise ask the Hub even in offline mode
             self.transformer = WanTransformer3DModel.from_pretrained(
                 repo, subfolder="transformer", torch_dtype=dtype, local_files_only=True
             )
-        else:  # only the config file is read
-            config = WanTransformer3DModel.load_config(repo, subfolder="transformer", local_files_only=True)
-            self.transformer = WanTransformer3DModel.from_config(config | scratch)
-            init_scratch(self.transformer)
+        else:
+            self.transformer = scratch_transformer(repo, scratch, select)
         for block in self.transformer.blocks:
             block.ffn.net[1].p = dropout
         self.num_latents, self.widened = num_latents, num_latents > 1

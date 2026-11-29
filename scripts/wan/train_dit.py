@@ -137,6 +137,7 @@ def load_dit(cfg: DitStageConfig, device, run: str | None, step: int | None, num
         pruned=json.loads((load / "prune.json").read_text())["spec"] if pruned else None,
         scratch=cfg.model.scratch,
         dropout=cfg.model.dropout,
+        select=cfg.model.select if rank == 0 and not load else None,  # pretrained weights read once
     )
     if cfg.model.scratch is not None and not load:
         sync(dit.transformer)  # seeded per rank: every rank takes rank 0's init
