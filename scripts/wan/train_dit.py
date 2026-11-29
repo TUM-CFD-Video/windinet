@@ -135,7 +135,11 @@ def load_dit(cfg: DitStageConfig, device, run: str | None, step: int | None, num
         num_latents=num_latents,
         shift=cfg.sampling.shift,
         pruned=json.loads((load / "prune.json").read_text())["spec"] if pruned else None,
+        scratch=cfg.model.scratch,
+        dropout=cfg.model.dropout,
     )
+    if cfg.model.scratch is not None and not load:
+        sync(dit.transformer)  # seeded per rank: every rank takes rank 0's init
     cond = conditioning.build(cfg.cond, cfg.data.spec, device, dit.transformer.condition_embedder)
     if load:
         load_cond(cfg, cond, load / f"cond{tag(step)}.pt")
@@ -201,6 +205,7 @@ def train_step(
     distillation terms at the same inputs, gradients averaged over ranks, clip, step. `detail` [B, F', h, w]: the
     latent cells' detail shares (train.detail_weight). Returns the terms (means over the batch)."""
     opt.zero_grad(set_to_none=True)
+    dit.transformer.train()  # model.dropout in the updates only
     z_all = latents.flatten(1, 2)  # a sample's latents in channels
     terms = {"loss": 0.0, "pixel": 0.0, "front": 0.0, "flow": 0.0, "kd_velocity": 0.0, "kd_features": 0.0}
     if dit.delta_stats is not None:
@@ -238,6 +243,7 @@ def train_step(
             terms["front"] += share * front.item()
         loss.backward()
         terms["loss"] += loss.item()
+    dit.transformer.eval()
     all_mean(*(p.grad for p in params if p.grad is not None))
     if cfg.train.max_grad_norm:
         torch.nn.utils.clip_grad_norm_(params, cfg.train.max_grad_norm)

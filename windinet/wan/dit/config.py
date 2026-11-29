@@ -65,6 +65,18 @@ class ModelConfig(_Base):
         default="mixed", description="mixed = fp32 weights, bf16 matmuls (autocast); bf16 = weights in bf16 too"
     )
     checkpointing: bool = Field(default=True, description="recompute each block in backward: memory for speed")
+    scratch: dict[Literal["num_layers", "num_attention_heads", "attention_head_dim", "ffn_dim"], int] | None = Field(
+        default=None,
+        description="random init with Wan's own scheme instead of the pretrained weights, these sizes replacing Wan's "
+        "({} = full size); None = pretrained",
+    )
+    dropout: float = Field(
+        default=0.0,
+        ge=0,
+        lt=1,
+        description="dropout in the feed-forward of every block, on during the whole training step (also its no-grad "
+        "sampler chain with train.unrolled)",
+    )
 
 
 class CondConfig(_Base):
@@ -351,6 +363,8 @@ class DitStageConfig(_Stage):
             )
         if self.latents.delta and self.train.pixel_loss:
             raise ValueError("latents.delta: the pixel loss would decode changes, not states; set train.pixel_loss 0")
+        if self.model.scratch is not None and (self.distill or self.model.precision == "bf16"):
+            raise ValueError("model.scratch: the teacher would be built at the student's sizes, bf16 would cast all")
         if self.train.pixel_loss and self.train.history_noise is not None:
             raise ValueError("train.pixel_loss needs one sigma per latent: train.history_noise None")
         return self

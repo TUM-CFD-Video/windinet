@@ -58,6 +58,22 @@ def widen_patchify(transformer: WanTransformer3DModel, num_latents: int) -> list
     return list(new_emb.parameters()) + list(new_head.parameters())
 
 
+@torch.no_grad()
+def init_scratch(transformer: WanTransformer3DModel) -> None:
+    """Wan 2.1's own init (init_weights in Wan-Video/Wan2.1, wan/modules/model.py); diffusers keeps PyTorch's."""
+    for m in transformer.modules():
+        if isinstance(m, nn.Linear):
+            nn.init.xavier_uniform_(m.weight)
+            if m.bias is not None:
+                nn.init.zeros_(m.bias)
+    nn.init.xavier_uniform_(transformer.patch_embedding.weight.flatten(1))
+    embedder = transformer.condition_embedder
+    for m in [*embedder.text_embedder.modules(), *embedder.time_embedder.modules()]:
+        if isinstance(m, nn.Linear):
+            nn.init.normal_(m.weight, std=0.02)
+    nn.init.zeros_(transformer.proj_out.weight)
+
+
 class Modulation:
     """Forward hook on Wan's time embedding: adds `offset` [B, dim] (gamma through adaLN) when one is set; the
     embedding is [B, dim] or, with per-token timesteps, [B, L, dim]."""
@@ -77,7 +93,8 @@ def autocast(precision: str, device: torch.device) -> torch.autocast:
 
 class WanDiT:
     """The pretrained transformer (or fine-tuned weights from a state file) with Wan's scheduler at time shift `shift`;
-    `num_latents` latents per sample enter stacked in the channels (`widen_patchify`)."""
+    `num_latents` latents per sample enter stacked in the channels (`widen_patchify`). `scratch`: Wan's config with
+    these sizes replaced, randomly initialised; `dropout`: in every block's feed-forward, active in train mode only."""
 
     def __init__(
         self,
@@ -90,17 +107,25 @@ class WanDiT:
         num_latents: int = 1,
         shift: float = 3.0,
         pruned: dict | None = None,
+        scratch: dict | None = None,
+        dropout: float = 0.0,
     ):
-        # local_files_only: the sharded loader would otherwise ask the Hub even in offline mode
-        self.transformer = WanTransformer3DModel.from_pretrained(
-            repo, subfolder="transformer", torch_dtype=dtype, local_files_only=True
-        )
+        if scratch is None:  # local_files_only: the sharded loader would otherwise ask the Hub even in offline mode
+            self.transformer = WanTransformer3DModel.from_pretrained(
+                repo, subfolder="transformer", torch_dtype=dtype, local_files_only=True
+            )
+        else:  # only the config file is read
+            config = WanTransformer3DModel.load_config(repo, subfolder="transformer", local_files_only=True)
+            self.transformer = WanTransformer3DModel.from_config(config | scratch)
+            init_scratch(self.transformer)
+        for block in self.transformer.blocks:
+            block.ffn.net[1].p = dropout
         self.num_latents, self.widened = num_latents, num_latents > 1
         if self.widened:
             widen_patchify(self.transformer, num_latents)
         if pruned:  # the shapes of a pruned run (windinet.wan.dit.prune), its weights come from `load`
             shrink(self.transformer, pruned)
-        self.transformer.to(device).requires_grad_(train)
+        self.transformer.to(device).requires_grad_(train).eval()
         if load:
             self.transformer.load_state_dict(torch.load(load, map_location=device))
         if checkpointing:
