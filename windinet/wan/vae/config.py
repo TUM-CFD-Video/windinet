@@ -68,6 +68,11 @@ class DataConfig(_Base):
         default=1,
         description="every n-th frame: in clips, and in whole trajectories (evaluation, latent encoding; 4k + 1 kept)",
     )
+    stack_frames: bool = Field(
+        default=False,
+        description="the VAE also reads and writes the frame_stride - 1 frames before each kept frame, as channels of "
+        "one image; time compression and latents stay those of the kept frames; starts as the unstacked VAE",
+    )
     augment: bool = Field(
         default=False,
         description="training data under the dataset's symmetries (data.frames.symmetry): VAE-stage frames and clips "
@@ -103,7 +108,9 @@ class DataConfig(_Base):
 
     @property
     def clip_len(self) -> int:
-        """Frames per VAE pass in training: the clip, or 1 for single frames."""
+        """Frames per VAE pass in training: the clip (stack_frames: every frame it spans), or 1 for single frames."""
+        if self.stack_frames:
+            return (self.frames_per_sim - 1) * self.frame_stride + 1
         return self.frames_per_sim if self.clip else 1
 
     def splits(self) -> dict[str, tuple[str, list[str]]]:
@@ -156,6 +163,11 @@ class LossConfig(_Base):
         default="rmse_h1",
         description="rmse_h1: the weighted RMSE + H1; l1_gdl: L1 + gradient-difference L1 (Mathieu et al. "
         "2016); amse: adjusted MSE per wavenumber shell (Subich et al. 2025), does not reward blur; same space",
+    )
+    between: float = Field(
+        default=0.25,
+        description="with data.stack_frames: weight of the RMSE on the in-between frames, added to the kept frames' "
+        "terms",
     )
 
 
@@ -295,4 +307,15 @@ class VaeStageConfig(_Stage):
         stride = json.loads(Path(self.adapter.change_stats).read_text()).get("stride")
         if stride != self.data.frame_stride:
             raise ValueError(f"adapter.change_stats has stride {stride}, data.frame_stride is {self.data.frame_stride}")
+        return self
+
+    @model_validator(mode="after")
+    def _stack(self):
+        d = self.data
+        conflicts = d.eval_single_frames or d.latents or self.adapter.change_stats
+        if d.stack_frames and (self.vae != "wan" or not d.clip or conflicts):
+            raise ValueError(
+                "data.stack_frames needs vae wan and data.clip, and none of data.eval_single_frames, data.latents, "
+                "adapter.change_stats"
+            )
         return self

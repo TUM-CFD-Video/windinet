@@ -607,3 +607,91 @@ def test_decoder_blocks_need_a_trained_decoder():
             VaeStageConfig(name="x", description="x", data=data, train={"vae_parts": "decoder"}, **{field: [2, 2]})
         with pytest.raises(ValueError, match="vae wan"):
             VaeStageConfig(name="x", description="x", data=data, vae="none", train={"steps": 0}, **{field: [2]})
+
+
+def test_stacked_vae_keeps_the_kept_frames_and_holds_the_ones_between(tmp_path):
+    from windinet.wan.vae.model import WanVAE
+
+    plain = _tiny_vae(tmp_path)
+    stacked = WanVAE("cpu", repo=str(tmp_path), stack=4)
+    rgb = torch.rand(1, 3, 17, 16, 16) * 2 - 1  # dense: frames 0..16, kept 0, 4, ..., 16
+    with torch.no_grad():
+        z, zs = plain.encode(rgb[:, :, ::4]), stacked.encode(rgb)
+        out, outs = plain.decode(z), stacked.decode(zs)
+    torch.testing.assert_close(zs, z, rtol=0, atol=1e-5)
+    assert outs.shape == rgb.shape
+    torch.testing.assert_close(outs[:, :, ::4], out, rtol=0, atol=1e-5)
+    groups = outs[:, :, 1:].unflatten(2, (-1, 4))
+    assert torch.equal(groups, groups[:, :, :, 3:].expand_as(groups))  # each frame between starts as its kept frame
+
+
+def test_unstacked_state_loads_into_a_stacked_vae(tmp_path):
+    from windinet.wan.vae.model import WanVAE
+    from windinet.wan.weights import run_vaes, vae_shape
+
+    _tiny_vae(tmp_path)
+    plain = WanVAE("cpu", repo=str(tmp_path), channels=4)
+    with torch.no_grad():
+        for p in plain.vae.parameters():
+            p.add_(torch.randn_like(p) * 0.01)  # a trained state
+    torch.save(plain.vae.state_dict(), tmp_path / "vae.pt")
+    assert vae_shape({"data": {"stack_frames": True, "frame_stride": 4}}) == {"stack": 4}
+    stacked = WanVAE("cpu", repo=str(tmp_path), channels=4, stack=4)
+    load_weights(tmp_path, None, [stacked], torch.device("cpu"))
+    rgb = torch.rand(1, 4, 9, 16, 16) * 2 - 1
+    with torch.no_grad():
+        out, outs = plain.decode(plain.encode(rgb[:, :, ::4])), stacked.decode(stacked.encode(rgb))
+    torch.testing.assert_close(outs[:, :, ::4], out, rtol=0, atol=1e-5)
+    (tmp_path / "config.yaml").write_text(yaml.safe_dump({"data": {"stack_frames": True}}))
+    with pytest.raises(ValueError, match="no DiT stage"):
+        run_vaes(tmp_path, "cpu", 4, repo=str(tmp_path))
+
+
+def test_without_the_between_term_the_extra_rows_get_no_gradient(tmp_path):
+    from windinet.wan.vae.model import WanVAE
+
+    _tiny_vae(tmp_path)
+    vae = WanVAE("cpu", repo=str(tmp_path), train="io", stack=2)
+    a = GroupedAdapter([["density", "momentum_x", "momentum_y"]], STATS, EULERMQ)
+    x = a.select(torch.rand(18, 4, 16, 16) + 0.1)  # two dense clips of 9 frames, 5 kept
+    a.init_from_data(x)
+    for between in (0.0, 0.25):
+        vae.vae.zero_grad()
+        terms = loss_terms(a, x, [vae], 9, LossConfig(between=between))
+        terms["loss"].backward()
+        grad = vae.vae.decoder.conv_out.weight.grad
+        assert (grad[:3].abs().sum() > 0) == (between > 0) and grad[3:].abs().sum() > 0
+    assert terms["loss"] == terms["rmse"] + terms["h1"] + 0.25 * terms["between"]
+
+
+def test_stacked_evaluation_scores_the_kept_frames_as_the_plain_one(make_h5, tmp_path):
+    from windinet.wan.vae.model import WanVAE
+
+    plain = _tiny_vae(tmp_path)
+    stacked = WanVAE("cpu", repo=str(tmp_path), stack=2)
+    a = GroupedAdapter([["density", "momentum_x", "momentum_y"]], STATS, EULERMQ)
+    ids = ["0000_gamma1.4"]
+    h5 = make_h5(tmp_path / "e.h5", EULERMQ, ids, size=16)
+    sims = [FrameSampler(h5, ids, None, 0, stride=2, spec=EULERMQ, dense=d) for d in (False, True)]
+    a.init_from_data(a.select(sims[0][0][0]))
+    (m, *_), (ms, *_) = (
+        evaluate(a, DataLoader(s), [v], None, 2, spec=EULERMQ) for s, v in zip(sims, (plain, stacked), strict=True)
+    )
+    assert ms["vrmse_mean"] == pytest.approx(m["vrmse_mean"], abs=1e-5) and "between_vrmse_mean" in ms
+
+
+def test_stack_frames_refuses_what_it_cannot_combine(tmp_path):
+    def config(*sets):
+        return VaeStageConfig(**load_config(Path("configs/wan/srba_oooo/vae.yaml"), [*NAMED, *sets]))
+
+    stack = ["data.stack_frames=true", "data.frame_stride=4", "data.clip=true", "data.frames_per_sim=5"]
+    assert config(*stack).data.clip_len == 17 and config(*stack[1:]).data.clip_len == 5
+    for bad in (
+        ["data.clip=false"],
+        ["data.eval_single_frames=true"],
+        ["data.latents=x"],
+        [f"adapter.change_stats={_change_json(tmp_path / 'c.json', 4)}"],
+        ["vae=none"],
+    ):
+        with pytest.raises(ValueError, match="data.stack_frames"):
+            config(*stack, *bad)

@@ -66,7 +66,9 @@ def loader(
     else:
         augment = d.symmetries if train else []
         sims = pick(sims)
-        sampler = FrameSampler(h5, sims, frames, None if train else 0, d.clip, d.frame_stride, augment, spec=d.spec)
+        sampler = FrameSampler(
+            h5, sims, frames, None if train else 0, d.clip, d.frame_stride, augment, spec=d.spec, dense=d.stack_frames
+        )
     batch = max(1, cfg.train.batch_sims // world) if train else 1  # max: an eval-only run never draws a batch
     return DataLoader(
         sampler,
@@ -313,7 +315,8 @@ def main(
             metrics = validate()
             if w0:
                 metrics["vae_drift"] = rel_change(vae_params, w0)
-            history.append({"step": step, "train": {k: result[k] for k in ("rmse", "h1", "latent", "kl")}, **metrics})
+            train = {k: result[k] for k in ("rmse", "h1", "latent", "kl", "between") if k in result}
+            history.append({"step": step, "train": train, **metrics})
             loss = result["loss"]
             log_metrics(f"val {step}", metrics, loss, time.time() - t0)
             # NaN compares False: it never replaces a finite best

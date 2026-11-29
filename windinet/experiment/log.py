@@ -92,7 +92,7 @@ def log_metrics(tag: str, metrics: dict[str, float], loss: float | None = None, 
     if "teacher_cos" in metrics:
         close = f"velocity cos {num(metrics['teacher_cos'], '.4f')}  rel MSE {num(metrics['teacher_rel_mse'], '.4f')}"
         lines.append(f"{pad} | teacher    {close} (fixed val batch)")
-    for prefix, label in (("vae", "VAE share"), ("dit", "DiT share"), ("wan", "Wan alone")):
+    for prefix, label in (("vae", "VAE share"), ("dit", "DiT share"), ("wan", "Wan alone"), ("between", "between  ")):
         if f"{prefix}_vrmse_mean" in metrics:
             sub = {k[len(prefix) + 1 :]: v for k, v in metrics.items() if k.startswith(f"{prefix}_")}
             lines.append(f"{pad} | {label}  VRMSE {num(sub['vrmse_mean'])}  {_windows(sub)}")

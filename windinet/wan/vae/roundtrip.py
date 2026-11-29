@@ -53,6 +53,12 @@ def decode(adapter: GroupedAdapter, latents: torch.Tensor, vaes: list[WanVAE]) -
     return to_fields(adapter, rgbs, latents.shape[0])
 
 
+def kept(x: torch.Tensor, clip: int, stack: int) -> torch.Tensor:
+    """Which frames of `x` [N, ...], clips of `clip` frames, a VAE stacking `stack` frames keeps: every stack-th of
+    each clip from its first."""
+    return torch.arange(len(x), device=x.device) % clip % stack == 0
+
+
 def round_trip(
     adapter: GroupedAdapter, x: torch.Tensor, vaes: list[WanVAE], clip: int = 1
 ) -> tuple[torch.Tensor, list[torch.Tensor]]:

@@ -11,7 +11,7 @@ import torch.nn.functional as F
 from windinet.experiment.metrics import shells
 from windinet.field_adapter import GroupedAdapter
 from windinet.wan.vae.config import LossConfig
-from windinet.wan.vae.roundtrip import decode, encode
+from windinet.wan.vae.roundtrip import decode, encode, kept
 
 if TYPE_CHECKING:
     from windinet.wan.vae.model import WanVAE
@@ -120,14 +120,20 @@ def loss_terms(
     latents: torch.Tensor | None = None,
 ) -> dict[str, torch.Tensor]:
     """The terms on the round trip of `x` (or on decoding `latents` [n, G, 16, F', h, w] against it) in z-scored field
-    space, and the loss weights.kind makes of them, "loss"."""
+    space, and the loss weights.kind makes of them, "loss". A stacking VAE: those terms on the kept frames, "between"
+    the RMSE on the frames in between."""
     if latents is None:
         z, _, kl = encode(adapter, x, vaes, clip, sample=weights.kl > 0)
     else:
         z, kl = latents, latents.new_zeros(())
     x_hat = decode(adapter, z, vaes).flatten(0, 1)
     x_hat, x = adapter.normalized(x_hat), adapter.normalized(x)
-    terms = {"rmse": rmse(x_hat - x), "h1": h1(x_hat - x), "latent": latent_moments(z), "kl": kl}
+    stack, between = vaes[0].stack if vaes else 1, {}
+    if stack > 1:
+        keep = kept(x, clip, stack)
+        between = {"between": rmse(x_hat[~keep] - x[~keep])}
+        x_hat, x = x_hat[keep], x[keep]
+    terms = {"rmse": rmse(x_hat - x), "h1": h1(x_hat - x), "latent": latent_moments(z), "kl": kl, **between}
     match weights.kind:
         case "l1_gdl":
             loss = l1_gdl(x_hat, x)
@@ -137,4 +143,6 @@ def loss_terms(
             loss = weights.rmse * terms["rmse"] + weights.h1 * terms["h1"]
     if weights.kl:
         loss = loss + weights.kl * kl
+    if between:
+        loss = loss + weights.between * between["between"]
     return {"loss": loss + weights.latent * terms["latent"], **terms}

@@ -142,3 +142,13 @@ def test_crop_one_size_per_step_on_every_rank_one_window_per_clip():
         drawn |= sizes
     assert drawn == {8, 16, 32}
     assert torch.equal(crop(clips, {32: 1.0}, "0/1"), clips)  # the frame size: no crop
+
+
+def test_dense_sampler_holds_the_strided_frames_and_those_between(srba_files):
+    train, _ = srba_files
+    sid = sim_ids(train)[0]
+    for k, consecutive in ((None, False), (3, True)):
+        strided, dense = (
+            FrameSampler(train, [sid], k, 0, consecutive, 2, spec=SRBA_OOOO, dense=d)[0][0] for d in (False, True)
+        )
+        assert len(dense) == 2 * len(strided) - 1 and torch.equal(dense[::2], strided)

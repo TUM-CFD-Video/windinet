@@ -10,7 +10,7 @@ from windinet.experiment.distributed import all_sum, gather, world
 from windinet.experiment.metrics import Aggregate, by_scalar
 from windinet.field_adapter import GroupedAdapter
 from windinet.wan.dit.benchmark import Benchmark
-from windinet.wan.vae.roundtrip import decode, encode, round_trip, to_images
+from windinet.wan.vae.roundtrip import decode, encode, kept, round_trip, to_images
 
 
 @torch.no_grad()
@@ -33,7 +33,8 @@ def evaluate(
     first scalar {value: (sim id, x, x_hat)} for the videos. Whole trajectories also: per_sim (each sim's VRMSE) and,
     from spec.lola_from on, lola_vrmse_*. `bench` (whole trajectories only): its metrics on the same reconstructions.
     `variances` (spec.uniform_start, clips): each sim's whole-trajectory variance per dataset field, the VRMSE's
-    normaliser. `single`: each frame through the VAE alone."""
+    normaliser. `single`: each frame through the VAE alone. A stacking VAE: all of that on the kept frames, the frames
+    in between as between_vrmse_*."""
     # the loader yields one simulation at a time, so the variance normalisation is that simulation's own;
     # clip None = the whole trajectory as one clip; under torchrun each rank sums its shard, then the sums are reduced
     device = next(adapter.parameters()).device
@@ -43,12 +44,13 @@ def evaluate(
     lola = None
     if clip is None and not latents and spec.lola_from:
         lola = Aggregate(adapter.fields, device, trajectory=False, given=-(-spec.lola_from // stride))
+    between = Aggregate(adapter.fields, device, trajectory=False) if vaes and vaes[0].stack > 1 else None
     first_rgbs, examples = None, {}
     ids = loader.dataset.ids
     first = {s: spec.first(s) for s in ids}
     ends = {min(first.values()), max(first.values())}  # as the DiT's videos: the same sims
     for sid, (frames, z) in zip(ids, loader, strict=True):
-        x, x_hat, rgbs = _reconstruct(adapter, frames, z, vaes, clip, latents, single)
+        x, x_hat, rgbs, others = _reconstruct(adapter, frames, z, vaes, clip, latents, single)
         var = None  # uniform start: a sample before the shock has ~0 variance, so the trajectory's normalises
         if variances:
             var = adapter.select(variances[sid][None])[0].to(x)
@@ -59,6 +61,8 @@ def evaluate(
             lola.add(x_hat, x, x[lola.given :].var((0, 2, 3), unbiased=False) if spec.uniform_start else None)
         if bench:
             bench.add(x_hat, x)
+        if between:
+            between.add(*others, var)
         first_rgbs = first_rgbs or [r[-1].cpu() for r in rgbs]
         if clip is None and first[sid] in ends and first[sid] not in examples:
             examples[first[sid]] = (sid, x.cpu(), x_hat.cpu())
@@ -72,6 +76,9 @@ def evaluate(
         metrics["per_sim"] = {s: {"vrmse": v.mean().item()} for s, v in zip(sids, aggregate.per_sim, strict=True)}
     if lola:
         lola.reduce()  # on every rank, also one without sims or with trajectories too short for it
+    if between:
+        between.reduce()
+        metrics |= {f"between_{k}": v for k, v in between.metrics().items() if k.startswith("vrmse")}
     if lola and lola.n:
         metrics |= {f"lola_{k}": v for k, v in lola.metrics().items() if k.startswith("vrmse")}
         metrics["lola_from"] = spec.lola_from
@@ -79,11 +86,14 @@ def evaluate(
 
 
 def _reconstruct(adapter: GroupedAdapter, frames, z, vaes: list, clip: int | None, latents: bool, single: bool):
-    """x, x_hat [N, C, H, W] and the RGB images of one simulation, as `evaluate` scores it."""
+    """x, x_hat [N, C, H, W] and the RGB images of one simulation, as `evaluate` scores it; a stacking VAE: x, x_hat of
+    the kept frames, and those of the frames in between."""
     x = adapter.select(frames.flatten(0, 1).to(next(adapter.parameters()).device))
     if latents:
-        return x, decode(adapter, z.to(x.device), vaes).flatten(0, 1), to_images(adapter, x, 1)
-    return x, *round_trip(adapter, x, vaes, 1 if single else clip or len(x))
+        return x, decode(adapter, z.to(x.device), vaes).flatten(0, 1), to_images(adapter, x, 1), None
+    x_hat, rgbs = round_trip(adapter, x, vaes, 1 if single else clip or len(x))
+    keep = kept(x, clip or len(x), vaes[0].stack if vaes else 1)
+    return x[keep], x_hat[keep], rgbs, (x_hat[~keep], x[~keep])
 
 
 @torch.no_grad()
@@ -92,7 +102,7 @@ def render(adapter: GroupedAdapter, loader: DataLoader, vaes: list, latents: boo
     alone."""
     out = {}
     for sid, (frames, z) in zip(loader.dataset.ids, loader, strict=True):
-        x, x_hat, _ = _reconstruct(adapter, frames, z, vaes, None, latents, single)
+        x, x_hat, *_ = _reconstruct(adapter, frames, z, vaes, None, latents, single)
         out[sid] = (sid, x.cpu(), x_hat.cpu())
     return out
 

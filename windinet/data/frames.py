@@ -97,7 +97,8 @@ class FrameSampler(ShockWaveDataset):
     Only the chosen frames are read from HDF5. `seed` None: random frames per access (training), else fixed
     (evaluation). `consecutive`: a clip (every `stride`-th frame) instead of frames spread over the trajectory.
     `frames_per_item` None: the whole trajectory in order (every `stride`-th frame, 4k + 1 of them). `augment`: every
-    item under a random one of these elements of `symmetry` (`orientations`); empty = none."""
+    item under a random one of these elements of `symmetry` (`orientations`); empty = none. `dense`: every frame from
+    the first chosen one to the last."""
 
     def __init__(
         self,
@@ -110,6 +111,7 @@ class FrameSampler(ShockWaveDataset):
         augment: Sequence[int] = (),
         *,
         spec: Spec,
+        dense: bool = False,
     ):
         super().__init__(h5_path)
         self.ids = list(ids)
@@ -119,6 +121,7 @@ class FrameSampler(ShockWaveDataset):
         self.stride = stride
         self.augment = augment
         self.spec = spec
+        self.dense = dense
 
     def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor]:
         self._init_file()
@@ -137,6 +140,8 @@ class FrameSampler(ShockWaveDataset):
                 frames = list(range(start, start + k * self.stride, self.stride))
             else:
                 frames = sorted(rng.sample(range(n_frames), k))
+        if self.dense:
+            frames = list(range(frames[0], frames[-1] + 1))
         fields = self.read(idx, frames)
         if self.augment:
             fields = symmetry(fields, random.choice(self.augment), self.spec)

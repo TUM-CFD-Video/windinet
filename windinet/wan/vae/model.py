@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from functools import partial
 
 import torch
 from diffusers import AutoencoderKLWan
@@ -30,6 +31,7 @@ class WanVAE:
     channels (`widen_io`, the new ones started by `channel_init`); `latent_channels` > 16: that many latent channels
     (`widen_latents`); the widened layers in the io group. `decoder_attention`, `decoder_resblocks`: decoder up
     blocks that get a zero-initialised attention or residual block on their input, in the io group.
+    `stack` > 1: each frame read and written with the `stack` - 1 frames before it as channel slots (`stack_io`).
     `checkpointing`: recompute the blocks in backward (memory for time). `precision` 'mixed': bf16 autocast inside
     encode and decode when gradients flow, fp32 weights and outputs."""
 
@@ -46,12 +48,16 @@ class WanVAE:
         precision: str = "fp32",
         decoder_attention: Sequence[int] = (),
         decoder_resblocks: Sequence[int] = (),
+        stack: int = 1,
     ):
         # fp32 on purpose: the Wan pipeline keeps its VAE in fp32
         vae = AutoencoderKLWan.from_pretrained(repo, subfolder="vae", torch_dtype=dtype)
         self.copies = latent_channels // vae.config.z_dim  # of Wan's 16 channels; the config keeps its 16 statistics
         if channels > 3:
             widen_io(vae, channels, channel_init == "copy")
+        if stack > 1:
+            stack_io(vae, stack)
+        self.stack = stack
         widened = ()
         if self.copies > 1:
             widen_latents(vae, latent_channels)
@@ -98,7 +104,7 @@ class WanVAE:
         """Normalised latents (posterior mean, or a draw with `sample`) and KL(q(z|x) || N(0, I)) of the raw
         posterior, mean per latent element."""
         with self._autocast():
-            dist = self.vae.encode(self.pad_frames(rgb).to(self.dtype)).latent_dist
+            dist = self.vae.encode(self.pad_frames(self.stacked(rgb)).to(self.dtype)).latent_dist
         z = dist.sample() if sample else dist.mode()
         mean, logvar = dist.mean.float(), dist.logvar.float()
         kl = 0.5 * (mean.square() + logvar.exp() - 1 - logvar).mean()
@@ -107,7 +113,18 @@ class WanVAE:
     def decode(self, z: torch.Tensor) -> torch.Tensor:
         with self._autocast():
             rgb = self.vae.decode(z * self.latents_std + self.latents_mean).sample
-        return rgb.to(self.dtype)  # fp32 for the adapter's atanh near +-1
+        return self.unstacked(rgb.to(self.dtype))  # fp32 for the adapter's atanh near +-1
+
+    def stacked(self, x: torch.Tensor) -> torch.Tensor:
+        """[B, C, 1 + stack k, H, W] -> [B, stack C, 1 + k, H, W]: frame 0 and every stack-th after it with the frames
+        before it as channel slots, the kept frame last; frame 0 fills its own slots."""
+        x = torch.cat([x[:, :, :1].expand(-1, -1, self.stack - 1, -1, -1), x], 2)
+        return x.unflatten(2, (-1, self.stack)).permute(0, 3, 1, 2, 4, 5).flatten(1, 2)
+
+    def unstacked(self, x: torch.Tensor) -> torch.Tensor:
+        """Inverse of `stacked`, the copies of frame 0 dropped."""
+        x = x.unflatten(1, (self.stack, -1)).permute(0, 2, 3, 1, 4, 5).flatten(2, 3)
+        return x[:, :, self.stack - 1 :]
 
 
 def widen_io(vae: AutoencoderKLWan, channels: int, copy: bool = False) -> None:
@@ -120,6 +137,29 @@ def widen_io(vae: AutoencoderKLWan, channels: int, copy: bool = False) -> None:
         if dim == 0:
             conv.bias = nn.Parameter(_widen(conv.bias.data, 0, channels, copy))
         conv.in_channels, conv.out_channels = conv.weight.shape[1], conv.weight.shape[0]
+
+
+def stack_io(vae: AutoencoderKLWan, stack: int) -> None:
+    """encoder.conv_in and decoder.conv_out take `stack` slots of channels, the last one the kept frame's: zero input
+    weights on the earlier slots, output rows copied from the kept frame's, so the kept frames go through as before and
+    each earlier frame starts as its kept frame. A state of the unstacked convolutions loads stacked the same way."""
+    for conv, dim in ((vae.encoder.conv_in, 1), (vae.decoder.conv_out, 0)):
+        for name, p in conv.named_parameters(recurse=False):
+            if p.dim() > dim:
+                setattr(conv, name, nn.Parameter(_stacked(p.data, dim, stack)))
+        conv.in_channels, conv.out_channels = conv.weight.shape[1], conv.weight.shape[0]
+        conv._register_load_state_dict_pre_hook(partial(_load_stacked, conv, dim, stack))
+
+
+def _stacked(t: torch.Tensor, dim: int, stack: int) -> torch.Tensor:
+    return torch.cat([t if dim == 0 else torch.zeros_like(t)] * (stack - 1) + [t], dim)
+
+
+def _load_stacked(conv: nn.Module, dim: int, stack: int, state: dict, prefix: str, *_) -> None:
+    for name, p in conv.named_parameters(recurse=False):
+        t = state.get(prefix + name)
+        if t is not None and t.dim() > dim and t.shape[dim] * stack == p.shape[dim]:
+            state[prefix + name] = _stacked(t, dim, stack)
 
 
 def _widen(t: torch.Tensor, dim: int, size: int, copy: bool) -> torch.Tensor:

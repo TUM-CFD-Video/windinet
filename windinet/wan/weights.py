@@ -63,6 +63,8 @@ def run_vaes(run: Path, device: torch.device, channels: int, **kw) -> list:
     from windinet.wan.vae.model import WanVAE  # diffusers only when a VAE is used
 
     cfg = yaml.safe_load((run / "config.yaml").read_text())
+    if cfg.get("data", {}).get("stack_frames"):
+        raise ValueError(f"{run} stacks frames: no DiT stage")
     n = len(cfg["adapter"]["groups"]) if cfg["train"].get("vae_per_group") else 1
     vaes = [WanVAE(device, channels=channels, **vae_shape(cfg), **kw) for _ in range(n)]
     load_weights(run, None, vaes, device)  # a frozen VAE's run has no vae.pt: the pretrained one
@@ -73,4 +75,5 @@ def vae_shape(cfg: dict) -> dict:
     """The WanVAE arguments a run's config fixes; a field the run predates keeps WanVAE's default. channel_init too: a
     frozen part keeps its start, vae.pt holds only the trained tensors."""
     keys = ("latent_channels", "channel_init", "decoder_attention", "decoder_resblocks")
-    return {k: cfg[k] for k in keys if k in cfg}
+    stack = {"stack": cfg["data"]["frame_stride"]} if cfg.get("data", {}).get("stack_frames") else {}
+    return {k: cfg[k] for k in keys if k in cfg} | stack
