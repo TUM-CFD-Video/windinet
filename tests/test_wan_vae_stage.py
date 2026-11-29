@@ -16,7 +16,7 @@ from windinet.data.frames import SYMMETRIES, FrameSampler, load_field_stats, sym
 from windinet.data.specs import EULERMQ, SRBA_OOOO
 from windinet.experiment.config import load_config
 from windinet.experiment.log import log_metrics
-from windinet.experiment.metrics import Aggregate, extremes, vrmse
+from windinet.experiment.metrics import PHYSICS_METRICS, Aggregate, balance, extremes, front, vrmse
 from windinet.experiment.runs import run_dataset, write_config, write_index
 from windinet.field_adapter import FieldAdapter, GroupedAdapter, load_adapter
 from windinet.field_adapter.bijections import PreNorm
@@ -180,6 +180,29 @@ def test_vrmse_equals_the_ltx_baselines_metric():
     x, x_hat = torch.rand(7, 4, 8, 8), torch.rand(7, 4, 8, 8)
     his = vrms_per_channel(x_hat.movedim(0, 1)[None], x.movedim(0, 1)[None])  # his layout: [B, C, T, H, W]
     assert torch.allclose(vrmse(x_hat, x), his, atol=1e-6)
+
+
+def test_physics_metrics_known_answers():
+    # a density ramp carried by a uniform flow: every interior face is exact, only the window edges miss half a cell
+    n, w, u, p0, dt = 5, 256, 30.0, 1e5, 4 * SRBA_OOOO.display.frame_dt
+    moved = torch.arange(n, dtype=torch.float64)[:, None] * u * dt / SRBA_OOOO.physics.dx  # px moved by each frame
+    cols = torch.arange(w, dtype=torch.float64) - moved
+    x = torch.empty(n, 4, w, w, dtype=torch.float64)
+    x[:, 0], x[:, 1], x[:, 2], x[:, 3] = p0, u, 20.0, (10 + 0.01 * cols).log()[:, None]
+    fields = list(SRBA_OOOO.fields)
+    window, block = (balance(x, x, fields, SRBA_OOOO, dt, b) for b in (256, 64))
+    assert window.tolist() == pytest.approx([1 / 256] * 4) and block.tolist() == pytest.approx([1 / 128 / 2**0.5] * 4)
+    aggregate = Aggregate(fields, "cpu", stride=4, spec=SRBA_OOOO)
+    aggregate.add(x.float(), x.float())
+    assert set(PHYSICS_METRICS) <= aggregate.metrics().keys()
+    # a step front 10 px per frame; the prediction's 11 px, then the truth with 1e-3 p0 on top
+    p = torch.full((20, 4, w), p0, dtype=torch.float64)
+    fast = p.clone()
+    for k in range(20):
+        p[k, :, : 10 + 10 * k], fast[k, :, : 10 + 11 * k] = 2 * p0, 2 * p0
+    assert front(fast, p, torch.tensor(p0), torch.tensor(2 * p0))[0].item() == pytest.approx(1.1)
+    assert front(p + 1e-3 * p0, p, torch.tensor(p0), torch.tensor(2 * p0)).tolist() == pytest.approx([1.0, 1e-3])
+    assert front(fast[:1], p[:1], torch.tensor(p0), torch.tensor(2 * p0))[0].item() == 1  # one frame: no slope
 
 
 def _uniform_start(tmp_path):

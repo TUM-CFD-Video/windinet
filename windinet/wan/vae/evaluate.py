@@ -38,7 +38,7 @@ def evaluate(
     # clip None = the whole trajectory as one clip; under torchrun each rank sums its shard, then the sums are reduced
     device = next(adapter.parameters()).device
     # latents: the loader yields DiT rollout latents; frame 0 was given to the DiT, so it is not scored (as there)
-    aggregate = Aggregate(adapter.fields, device, trajectory=clip is None, given=int(latents))
+    aggregate = Aggregate(adapter.fields, device, trajectory=clip is None, given=int(latents), stride=stride, spec=spec)
     # the frames LoLA's autoencoder test scores, normalised over them as the DiT stage's score_from
     lola = None
     if clip is None and not latents and spec.lola_from:
@@ -63,7 +63,7 @@ def evaluate(
         if clip is None and first[sid] in ends and first[sid] not in examples:
             examples[first[sid]] = (sid, x.cpu(), x_hat.cpu())
     aggregate.reduce()
-    metrics = aggregate.metrics(stride)
+    metrics = aggregate.metrics()
     if variances:  # the other metrics normalise by the sample alone, ~0 before the shock: whole trajectories only
         metrics = {k: v for k, v in metrics.items() if k.startswith("vrmse")}
     if clip is None:

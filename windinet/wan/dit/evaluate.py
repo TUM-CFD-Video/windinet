@@ -39,7 +39,12 @@ def evaluate(
     [F, C, H, W]."""
     k, stride, n, spec = cfg.cond.context, cfg.data.frame_stride, cfg.sampling.samples, cfg.data.spec
     given = max(4 * k - 3 if k else 0, -(-cfg.score_from // stride))  # unscored leading frames: context, score_from
-    scores = {name: Aggregate(adapter.fields, dit.device, given=given) for name in ("all", "vae", "dit", "ens")}
+    scores = {  # a balance against a reconstruction or an ensemble mean means little
+        name: Aggregate(
+            adapter.fields, dit.device, given=given, stride=stride, spec=spec if name in ("all", "vae") else None
+        )
+        for name in ("all", "vae", "dit", "ens")
+    }
     benches, ens_sums, examples, per_sim = _benchmarks(cfg, adapter, dit.device), 0, {}, {}
     for sid, x, samples, recon in _rollouts(dit, cond, adapter, vaes, loaders, cfg):
         var = x[given:].var((0, 2, 3), unbiased=False) if spec.uniform_start else None  # ~0 before the shock
@@ -52,9 +57,9 @@ def evaluate(
             examples[first] = (sid, x.cpu(), samples[0].cpu())
     for a in scores.values():
         a.reduce()
-    metrics = scores["all"].metrics(stride)
+    metrics = scores["all"].metrics()
     for name in ("vae", "dit") + (("ens",) if n > 1 else ()):
-        metrics |= {f"{name}_{key}": v for key, v in scores[name].metrics(stride).items() if key != "vrmse_per_frame"}
+        metrics |= {f"{name}_{key}": v for key, v in scores[name].metrics().items() if key != "vrmse_per_frame"}
     if n > 1:
         all_sum(ens_sums)
         metrics |= _ensemble_metrics(ens_sums, n, scores["ens"].n, given, adapter.fields, stride)

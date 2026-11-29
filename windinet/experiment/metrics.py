@@ -8,6 +8,7 @@ import math
 import torch
 import torch.nn.functional as F
 
+from windinet.data.specs import Spec
 from windinet.experiment.distributed import all_sum, gather
 
 
@@ -142,6 +143,62 @@ def shift(x_hat: torch.Tensor, x: torch.Tensor, radius: int = 12, tile: int = 32
     return (dist * fits).sum((0, 2)) / fits.sum((0, 2)).clamp(min=1)
 
 
+def balance(x_hat: torch.Tensor, x: torch.Tensor, fields: list[str], spec: Spec, dt: float, block: int) -> torch.Tensor:
+    """Mass and momentum (as one vector) residual per block between frames `dt` apart (trapezoid in time) of the
+    prediction, then of the truth, relative to the truth's change; a face takes the mean of its two cells, at the
+    window edge the edge cell. [4]."""
+
+    def outflow(f: torch.Tensor) -> torch.Tensor:  # along W
+        f = torch.cat([f[..., :1], f, f[..., -1:]], -1)
+        return ((f[..., 1:] + f[..., :-1])[..., ::block] / 2).diff(dim=-1).unflatten(-2, (-1, block)).sum(-2)
+
+    def change(t: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        names = (spec.physics.density, spec.physics.pressure, *spec.vector)
+        log_rho, p, u_h, u_w = (t[:, fields.index(n)].double() for n in names)
+        zero = torch.zeros_like(p)
+        q = log_rho.exp()[:, None] * torch.stack([zero + 1, u_h, u_w], 1)
+        f_h = q * u_h[:, None] + torch.stack([zero, p, zero], 1)
+        f_w = q * u_w[:, None] + torch.stack([zero, zero, p], 1)
+        out = outflow(f_w) + outflow(f_h.mT).mT
+        dq = q.unflatten(-2, (-1, block)).unflatten(-1, (-1, block)).sum((-3, -1)).diff(dim=0)
+        return dq, dq + dt / spec.physics.dx * (out[1:] + out[:-1]) / 2
+
+    def norm(t: torch.Tensor) -> torch.Tensor:  # [mass, momentum]
+        s = t.square().sum((0, 2, 3))
+        return torch.stack([s[0], s[1:].sum()])
+
+    r_hat, (dq, r) = change(x_hat)[1], change(x)
+    return (torch.cat([norm(r_hat), norm(r)]) / norm(dq).repeat(2)).sqrt()
+
+
+def front(p_hat: torch.Tensor, p: torch.Tensor, p0: torch.Tensor, p_post: torch.Tensor) -> torch.Tensor:
+    """Of pressures [N, H, W], the shock running in +W: the slope of the predicted front over the true one (the last
+    column past half the jump) and the largest |p_hat - p0| / p0 from 3 px ahead of the true front, over the frames
+    whose true front is inside. [2]."""
+    cols = torch.arange(p.shape[-1], device=p.device)
+    true, pred = (((t > (p0 + p_post) / 2).any(-2) * cols).amax(-1).double() for t in (p, p_hat))
+    inside = (true > 5) & (true < len(cols) - 6)
+    t, q = true[inside] - true[inside].mean(), pred[inside] - pred[inside].mean()
+    ahead = inside[:, None] & (cols >= true[:, None] + 3)
+    speed = ((t * q).sum() / t.square().sum()).nan_to_num(1.0)  # fewer than 2 frames inside
+    return torch.stack([speed, ((p_hat - p0).abs() / p0 * ahead[:, None]).amax()])
+
+
+PHYSICS_METRICS = (*(f"balance_{b}{t}" for t in ("", "_truth") for b in ("window", "block")), "front_speed", "quiet")
+
+
+def physics_metrics(
+    x_hat: torch.Tensor, x: torch.Tensor, fields: list[str], spec: Spec, stride: int, given: int = 0
+) -> torch.Tensor:
+    """PHYSICS_METRICS of one trajectory [N, C, H, W]: the balance from the step into frame `given` on, the front from
+    frame `given` on; p0 from the truth's frame 0. [6]."""
+    p, first, dt = fields.index(spec.physics.pressure), max(given - 1, 0), stride * spec.display.frame_dt
+    p0, p_post = x[0, p].double().mean(), x[:, p, :, 0].double().median()  # median: reflections reach the inflow late
+    blocks = (x.shape[-1], min(64, x.shape[-1]))  # 64: the truth's own floor ~0.1 at every 4th frame
+    balances = [balance(x_hat[first:], x[first:], fields, spec, dt, b).view(2, 2).mean(1) for b in blocks]
+    return torch.cat([torch.stack(balances, 1).flatten(), front(x_hat[given:, p], x[given:, p], p0, p_post)])
+
+
 BINS = ("low", "mid", "high")
 FIELD_METRICS = ("vrmse", "h1", "ssim", "lde", "shift") + tuple(f"{m}_{b}" for m in ("spectral", "power") for b in BINS)
 
@@ -193,15 +250,26 @@ class Aggregate:
     """Per-field metrics of every evaluated simulation, aggregated: `add` one simulation at a time, `reduce` the sums
     over ranks, `metrics` at the end. `trajectory`: the frames are one trajectory in time order (else random clips:
     no per-frame curve). `given`: leading frames the model was shown; the per-field metrics skip them, the per-frame
-    curve keeps them."""
+    curve keeps them. `stride`: stored frames per entry. `spec` with physics: also the PHYSICS_METRICS of
+    trajectories."""
 
-    def __init__(self, fields: list[str], device, trajectory: bool = True, given: int = 0):
-        self.fields, self.given = fields, given
+    def __init__(
+        self,
+        fields: list[str],
+        device,
+        trajectory: bool = True,
+        given: int = 0,
+        stride: int = 1,
+        spec: Spec | None = None,
+    ):
+        self.fields, self.given, self.stride, self.spec = fields, given, stride, spec
         self.n = torch.zeros((), device=device)
         self.sum = torch.zeros(len(FIELD_METRICS), len(fields), device=device)  # of field_metrics over sims
         self.sum_sq = torch.zeros((), device=device)  # of each sim's mean VRMSE: its std over sims
         self.curve = torch.zeros(0, device=device) if trajectory else None  # per-frame VRMSE summed over sims
         self.per_sim: list[torch.Tensor] = []  # each sim's VRMSE per field: the median over sims
+        physics = trajectory and spec and spec.physics
+        self.physics = torch.zeros(len(PHYSICS_METRICS), device=device) if physics else None  # summed over sims
 
     def add(self, x_hat: torch.Tensor, x: torch.Tensor, var: torch.Tensor | None = None) -> torch.Tensor:
         """Scores one simulation [N, C, H, W]; returns its field_metrics. `var` [C]: the normaliser of the VRMSE and
@@ -214,15 +282,17 @@ class Aggregate:
         if self.curve is not None:
             frames = vrmse_per_frame(x_hat, x, var)
             self.curve = self.curve + frames if len(self.curve) else frames
+        if self.physics is not None:
+            self.physics += physics_metrics(x_hat, x, self.fields, self.spec, self.stride, self.given)
         return m
 
     def reduce(self) -> None:
-        all_sum(self.n, self.sum, self.sum_sq, self.curve)
+        all_sum(self.n, self.sum, self.sum_sq, self.curve, self.physics)
         self.per_sim = [v for part in gather(self.per_sim) for v in part]
 
-    def metrics(self, stride: int = 1) -> dict:
+    def metrics(self) -> dict:
         """<metric>_<field> and <metric>_mean, vrmse_std and vrmse_median_<field | mean> over sims; on trajectories also
-        vrmse_per_frame and its means over The Well's windows (given in original frames: `stride` frames per entry)."""
+        vrmse_per_frame, its means over The Well's windows (given in original frames) and the PHYSICS_METRICS."""
         per_field = self.sum / self.n
         out = {}
         for name, values in zip(FIELD_METRICS, per_field, strict=True):
@@ -236,8 +306,10 @@ class Aggregate:
             curve = self.curve / self.n
             out["vrmse_per_frame"] = curve.tolist()
             scored = torch.cat([torch.full_like(curve[: self.given], torch.nan), curve[self.given :]])
-            windows = well_windows(scored, stride).items()
+            windows = well_windows(scored, self.stride).items()
             out |= {f"vrmse_frames_{w}": c.nanmean().item() for w, c in windows if not c.isnan().all()}
+        if self.physics is not None:
+            out |= {k: v.item() for k, v in zip(PHYSICS_METRICS, self.physics / self.n, strict=True)}
         return out
 
 

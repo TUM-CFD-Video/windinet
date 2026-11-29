@@ -79,6 +79,12 @@ def log_metrics(tag: str, metrics: dict[str, float], loss: float | None = None, 
     if "power_high_mean" in metrics:
         power = "  ".join(f"{b} {num(metrics[f'power_{b}_mean'], '.2f')}" for b in BINS)
         lines.append(f"{pad} | power      {power}  (prediction / truth, 1 = no blur)")
+    if "balance_window" in metrics:
+        window, block = (
+            f"{num(metrics[f'balance_{b}'])} (truth {num(metrics[f'balance_{b}_truth'])})" for b in ("window", "block")
+        )
+        front = f"front speed {num(metrics['front_speed'])}  quiet {num(metrics['quiet'], '.2g')}"
+        lines.append(f"{pad} | physics    balance window {window}  block {block}  {front}")
     if "latent_kl" in metrics:
         stats = f"|mean| {num(metrics['latent_mean_abs'])}  std {num(metrics['latent_std_mean'])}"
         drift = f"drift {num(metrics['latent_drift'])}  KL {num(metrics['latent_kl'], '.3g')}"

@@ -23,6 +23,15 @@ class Display:
 
 
 @dataclass(frozen=True)
+class Physics:
+    """What the PDE-balance metrics need of a dataset."""
+
+    dx: float  # grid spacing in display.time_unit times m/s (µm for µs), so dt/dx needs no conversion
+    density: str  # a log_ field
+    pressure: str
+
+
+@dataclass(frozen=True)
 class Spec:
     """One dataset. A field log_<f> is read as ln of the stored f."""
 
@@ -39,6 +48,7 @@ class Spec:
     uniform_start: bool  # uniform before the shock arrives: short samples are scored over the trajectory's variance
     lola_from: int | None  # LoLA's autoencoder test scores the original frames from here on; None: no LoLA baseline
     display: Display
+    physics: Physics | None  # None: no physics metrics
 
     def first(self, sid: str) -> float:
         """The first scalar of sim `sid`, rounded to 3 digits."""
@@ -72,6 +82,7 @@ EULERMQ = Spec(
         condition=lambda c: f"γ {round(c['gamma'], 3):g}",
         widths=None,
     ),
+    physics=None,
 )
 SRBA_OOOO = Spec(
     name="srba_oooo",
@@ -95,6 +106,7 @@ SRBA_OOOO = Spec(
         condition=lambda c: f"Mach {c['mach']:g}, {c['bubbles']:g} bubble{'s' * (c['bubbles'] != 1)}",
         widths={"pressure": 0.5, "velocityY": 1.0, "density": 0.5},
     ),
+    physics=Physics(dx=150.0, density="log_density", pressure="pressure"),  # 1.5e-4 m in µm, frame_dt in µs
 )
 SPECS = {s.name: s for s in (EULERMQ, SRBA_OOOO)}
 Dataset = Literal[tuple(SPECS)]  # pydantic validates it as Literal["eulermq", "srba_oooo"]

@@ -6,6 +6,8 @@ import torch
 import typer
 import yaml
 from conftest import load_script
+from pydantic import ValidationError
+from test_wan_dit_prune import batches, run, tiny
 
 from windinet.data.specs import EULERMQ, SRBA_OOOO
 from windinet.experiment.config import load_config
@@ -14,11 +16,11 @@ from windinet.experiment.optim import EMA, warmup_cosine
 from windinet.experiment.runs import settings
 from windinet.wan.dit import evaluate
 from windinet.wan.dit.conditioning import GammaModulation, ScalarTokens, build
-from windinet.wan.dit.config import CondConfig, DitStageConfig
+from windinet.wan.dit.config import CondConfig, DitStageConfig, ModelConfig
 from windinet.wan.dit.delta import change_stats, from_delta, load_stats, to_delta
 from windinet.wan.dit.flow import clean_estimate, draw_sigmas, frame_sigmas, gated, noised, velocity_target
 from windinet.wan.dit.latents import LatentDataset, condition, latent_id, with_augmentations
-from windinet.wan.dit.model import Modulation, widen_patchify
+from windinet.wan.dit.model import Modulation, WanDiT, widen_patchify
 from windinet.wan.dit.rollout import rollout
 from windinet.wan.figures import save_dit_curves
 from windinet.wan.vae.loss import amse, l1_gdl
@@ -123,6 +125,43 @@ def test_widen_keeps_latent_zero_and_zeroes_the_rest():
     widen_patchify(model, 2)
     out = model(torch.cat([x, torch.randn_like(x)], 1), t, cond, return_dict=False)[0]
     assert out.shape[1] == 32 and torch.allclose(out[:, :16], ref, atol=1e-5) and out[:, 16:].abs().max() == 0
+
+
+def tiny_repo(path: Path) -> Path:
+    """A Wan repo of configs only: the tiny transformer and a default scheduler."""
+    from diffusers import UniPCMultistepScheduler
+
+    tiny().save_config(path / "transformer")
+    UniPCMultistepScheduler().save_config(path / "scheduler")
+    return path
+
+
+def test_scratch_model_has_its_sizes_starts_at_zero_and_reloads(tmp_path):
+    repo, sizes = tiny_repo(tmp_path), {"num_layers": 2, "ffn_dim": 32}
+    dit = WanDiT("cpu", torch.float32, repo, scratch=sizes)
+    t = dit.transformer
+    assert len(t.blocks) == 2 and t.blocks[0].ffn.net[2].in_features == 32
+    with torch.no_grad():
+        assert not run(t, batches(1)[0]).any()  # zero head
+    torch.save(t.state_dict(), tmp_path / "dit.pt")
+    again = WanDiT("cpu", torch.float32, repo, load=tmp_path / "dit.pt", scratch=sizes).transformer.state_dict()
+    assert all(torch.equal(v, again[k]) for k, v in t.state_dict().items())
+    with pytest.raises(ValidationError):
+        ModelConfig(scratch={"layers": 2})
+    sets = ["name=t", "description=t", "latents.dir=z", "model.scratch={}", "model.precision=bf16"]
+    with pytest.raises(ValidationError):
+        DitStageConfig(**load_config(Path("configs/wan/dit.yaml"), sets))
+
+
+def test_dropout_acts_in_train_mode_only(tmp_path):
+    repo, batch = tiny_repo(tmp_path), batches(1)[0]
+    for p in (0.0, 0.1):
+        t = WanDiT("cpu", torch.float32, repo, scratch={}, dropout=p).transformer
+        torch.nn.init.normal_(t.proj_out.weight)
+        assert {b.ffn.net[1].p for b in t.blocks} == {p} and not t.training
+        with torch.no_grad():
+            same = torch.equal(run(t, batch), run(t.train(), batch))
+        assert same == (p == 0)
 
 
 def test_cosine_decays_with_and_without_warmup():
@@ -247,9 +286,9 @@ def test_frame_sampler_stride_keeps_4k_plus_1_frames(tmp_path):
 def test_aggregate_means_over_sims_with_std_and_windows():
     torch.manual_seed(0)
     x, y = torch.rand(10, 2, 16, 16), torch.rand(10, 2, 16, 16)  # SSIM needs 11 x 11
-    aggregate = Aggregate(["a", "b"], "cpu")
+    aggregate = Aggregate(["a", "b"], "cpu", stride=2)
     v = torch.stack([aggregate.add(x, x)[0].mean(), aggregate.add(y, x)[0].mean()])
-    m = aggregate.metrics(stride=2)
+    m = aggregate.metrics()
     assert m["vrmse_a"] == 0.5 * field_metrics(y, x)[0, 0] and abs(m["vrmse_std"] - v.std(unbiased=False)) < 1e-6
     assert len(m["vrmse_per_frame"]) == 10 and "vrmse_frames_2_8" in m and "vrmse_frames_27_56" not in m
     given = Aggregate(["a", "b"], "cpu", given=5)
