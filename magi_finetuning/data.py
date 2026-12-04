@@ -1,6 +1,9 @@
 """Euler data for MAGI-1: the fixed train/val split, channel normalization, the training loader, and the
 latent layout the DiT trains and generates on.
 
+The dataset is datasets.active() (MAGI_DATASET, default euler); everything below describes Euler, SRBA is
+analogous (its split table, groups (Mach, bubble count), its channels and statistics).
+
 Split: configs/magi1/train_val_split_256.csv (settings.SPLIT_FILE), one row per simulation of train.h5
 with columns sim_id, gamma, split. Made once with a fixed rule, no randomness: within every gamma, sort
 the ids and send every 10th one to val, so each of the 10 gammas has 405 train and 45 val simulations.
@@ -10,12 +13,14 @@ simulations are all ONE gamma; use stratified_subset to pick a few spread over a
 Normalization (on the fly, per batch, from a statistics yaml):
     normalized = clamp((f(x) - mean) / (CLIP * std), -1, 1)      per channel
     f = log for the channels in log_fields (density, pressure), identity for the others
+    CLIP is one number for all channels (Euler: 5) or one per channel (SRBA: velocityY has heavy tails)
 It belongs to the VAE: train_vae writes it into the checkpoint metadata, and the DiT trainers and
 evaluation read it back (Normalization.of_vae_checkpoint), so a VAE -> DiT -> evaluation chain always
 uses one normalization. Checkpoints without it (older runs) used DEFAULT.
 """
 
 import csv
+import hashlib
 import json
 from dataclasses import dataclass
 from functools import cached_property
@@ -26,7 +31,8 @@ import yaml
 from inference.model.vae import DiagonalGaussianDistribution
 from torch.utils.data import DataLoader, Dataset, Subset
 
-from magi_finetuning.settings import CHUNK_WIDTH, NORMALIZATION_CLIP, NORMALIZATION_STATS, SPLIT_FILE
+from magi_finetuning.datasets import active
+from magi_finetuning.settings import CHUNK_WIDTH, NORMALIZATION_CLIP, NORMALIZATION_STATS
 from magi_finetuning.utils.resume import EpochShuffle
 from windinet.training.shockwave_data import CHANNEL_NAMES, ShockWaveDataset, parse_gamma
 
@@ -35,19 +41,21 @@ from windinet.training.shockwave_data import CHANNEL_NAMES, ShockWaveDataset, pa
 
 
 def load_split() -> dict:
-    """{"train": [sim ids], "val": [sim ids]} from the split table."""
+    """{"train": [sim ids], "val": [sim ids]} from the active dataset's split table."""
     split = {"train": [], "val": []}
-    with open(SPLIT_FILE, newline="") as table:
+    with open(active().split_file, newline="") as table:
         for row in csv.DictReader(table):
             split[row["split"]].append(row["sim_id"])
     return split
 
 
 def by_gamma(sim_ids) -> dict:
-    """{gamma: sorted ids}, gamma rounded to 4 decimals (keeps 1.40 and 1.404 apart)."""
+    """{group: sorted ids}: Euler's gamma rounded to 4 decimals (keeps 1.40 and 1.404 apart), SRBA's (Mach, bubble
+    count) (datasets.DatasetSpec.group)."""
+    group = active().group
     groups = {}
     for sim_id in sorted(sim_ids):
-        groups.setdefault(round(parse_gamma(sim_id), 4), []).append(sim_id)
+        groups.setdefault(group(sim_id), []).append(sim_id)
     return groups
 
 
@@ -80,57 +88,73 @@ LOGGABLE = ("density", "pressure")  # strictly positive fields
 class Normalization:
     stats_file: str
     log_fields: tuple[str, ...] = ()
-    clip: float = NORMALIZATION_CLIP
+    clip: float | tuple[float, ...] = NORMALIZATION_CLIP  # one for all channels, or one per channel
+    channels: tuple[str, ...] = tuple(CHANNEL_NAMES)  # the channels in model order (names in the stats yaml)
 
     def __post_init__(self):
         unknown = set(self.log_fields) - set(LOGGABLE)
         if unknown:
             raise ValueError(f"can only log {LOGGABLE}, not {sorted(unknown)}")
+        if isinstance(self.clip, tuple) and len(self.clip) != len(self.channels):
+            raise ValueError(f"clip {self.clip}: one value, or one per channel {self.channels}")
 
     @cached_property
     def mean_std(self) -> tuple[list[float], list[float]]:
-        """Per-channel (mean, std) in CHANNEL_NAMES order, of log(x) for the logged channels."""
+        """Per-channel (mean, std) in channel order, of log(x) for the logged channels."""
         stats = yaml.safe_load(open(self.stats_file))["data_normalization_stats"]
-        keys = [f"log_{name}" if name in self.log_fields else name for name in CHANNEL_NAMES]
+        keys = [f"log_{name}" if name in self.log_fields else name for name in self.channels]
         missing = [key for key in keys if key not in stats]
         if missing:
             raise KeyError(f"{self.stats_file} has no stats for {missing}")
         return [stats[key]["mean"] for key in keys], [stats[key]["std"] for key in keys]
 
+    @cached_property
+    def clips(self) -> list[float]:
+        return list(self.clip) if isinstance(self.clip, tuple) else [float(self.clip)] * len(self.channels)
+
     def _shape(self, x):
-        return (1, len(CHANNEL_NAMES)) + (1,) * (x.ndim - 2)
+        return (1, len(self.channels)) + (1,) * (x.ndim - 2)
 
     def _logged(self, x) -> torch.Tensor:
-        """(1, 4, 1, ...) bool: which channels are logged."""
-        flags = [name in self.log_fields for name in CHANNEL_NAMES]
+        """(1, C, 1, ...) bool: which channels are logged."""
+        flags = [name in self.log_fields for name in self.channels]
         return torch.tensor(flags, device=x.device).view(self._shape(x))
 
+    def _scale(self, x) -> torch.Tensor:
+        """(1, C, 1, ...) clip * std per channel."""
+        return x.new_tensor([c * s for c, s in zip(self.clips, self.mean_std[1])]).view(self._shape(x))
+
     def apply(self, x: torch.Tensor) -> torch.Tensor:
-        """Raw physical fields (B, 4, ...) -> normalized, in [-1, 1]."""
-        mean, std = self.mean_std
+        """Raw physical fields (B, C, ...) -> normalized, in [-1, 1]."""
+        mean, _ = self.mean_std
         if self.log_fields:
             x = torch.where(self._logged(x), x.clamp_min(1e-12).log(), x)
-        return ((x - x.new_tensor(mean).view(self._shape(x))) / (x.new_tensor(std).view(self._shape(x)) * self.clip)).clamp(-1, 1)
+        return ((x - x.new_tensor(mean).view(self._shape(x))) / self._scale(x)).clamp(-1, 1)
 
     def invert(self, y: torch.Tensor) -> torch.Tensor:
-        """Normalized (B, 4, ...) -> physical fields (exact inverse inside the clip)."""
-        mean, std = self.mean_std
-        x = y * y.new_tensor(std).view(self._shape(y)) * self.clip + y.new_tensor(mean).view(self._shape(y))
+        """Normalized (B, C, ...) -> physical fields (exact inverse inside the clip)."""
+        mean, _ = self.mean_std
+        x = y * self._scale(y) + y.new_tensor(mean).view(self._shape(y))
         if self.log_fields:
             x = torch.where(self._logged(x), x.exp(), x)
         return x
 
     def to_metadata(self) -> dict[str, str]:
-        """For safetensors metadata (string values only)."""
-        return {"normalization": json.dumps({"stats_file": str(self.stats_file), "log_fields": list(self.log_fields),
-                                             "clip": self.clip})}
+        """For safetensors metadata (string values only). Euler checkpoints keep exactly the old three keys."""
+        saved = {"stats_file": str(self.stats_file), "log_fields": list(self.log_fields),
+                 "clip": list(self.clip) if isinstance(self.clip, tuple) else self.clip}
+        if self.channels != tuple(CHANNEL_NAMES):
+            saved["channels"] = list(self.channels)
+        return {"normalization": json.dumps(saved)}
 
     @classmethod
     def from_metadata(cls, metadata: dict | None) -> "Normalization":
         if not metadata or "normalization" not in metadata:
             return DEFAULT
         saved = json.loads(metadata["normalization"])
-        return cls(saved["stats_file"], tuple(saved["log_fields"]), float(saved["clip"]))
+        clip = tuple(float(c) for c in saved["clip"]) if isinstance(saved["clip"], list) else float(saved["clip"])
+        return cls(saved["stats_file"], tuple(saved["log_fields"]), clip,
+                   tuple(saved.get("channels", CHANNEL_NAMES)))
 
     @classmethod
     def of_vae_checkpoint(cls, vae_checkpoint: str | None) -> "Normalization":
@@ -144,7 +168,8 @@ class Normalization:
 
     def describe(self) -> str:
         logged = ", ".join(f"log {name}" for name in self.log_fields) or "no log fields"
-        return f"{self.stats_file} ({logged}, clip {self.clip})"
+        channels = "" if self.channels == tuple(CHANNEL_NAMES) else f"channels {', '.join(self.channels)}, "
+        return f"{self.stats_file} ({channels}{logged}, clip {self.clip})"
 
 
 # What every run before the log-variables option used (and the first official run keeps using).
@@ -161,7 +186,8 @@ def make_loader(args, seed: int):
     Returns (loader, sampler)."""
     train_ids = stratified_subset(load_split()["train"], args.max_samples)
     if getattr(args, "latents", None):  # same sims in the same order, so --latents never changes the data order
-        ds = CachedLatents(args.latents, "train", train_ids, args.frames, args.vae_ckpt)
+        ds = CachedLatents(args.latents, "train", train_ids, args.frames, args.vae_ckpt,
+                           symmetries=getattr(args, "latent_symmetries", None), seed=seed)
     else:
         ds = ShockWaveDataset(args.data, num_sim_frames=1 + args.frames)  # frame 0 (given) + frames 1..F
         ds = Subset(ds, indices_of(ds, train_ids))
@@ -174,23 +200,45 @@ class CachedLatents(Dataset):
     build_latent_sequence gives for 100 frames, unscaled bf16 (16, 30, 32, 32), so training can skip the VAE
     encoder and the h5 frames. Only valid for the VAE they were encoded with and for --frames 100."""
 
-    def __init__(self, folder, split: str, sim_ids, frames: int, vae_ckpt: str | None):
+    def __init__(self, folder, split: str, sim_ids, frames: int, vae_ckpt: str | None, symmetries=None, seed: int = 0):
+        """symmetries: folder of precompute_latents.py --symmetry-root, the same sims encoded after each of the 7
+        non-identity symmetries of the square (flips, x and y swapped; valid for the Euler equations on the square
+        domain). Every sample is then read in one of the 8 orientations, chosen from (seed, epoch, index) alone, so a
+        resumed run sees the same ones; start_epoch must be called at every epoch (resume.batches_from)."""
         self.folder, self.sim_ids = Path(folder) / split, list(sim_ids)
         stats = json.loads((Path(folder) / "stats.json").read_text())
         if not vae_ckpt or Path(stats["vae_ckpt"]).resolve() != Path(vae_ckpt).resolve():
             raise ValueError(f"{folder} was encoded with {stats['vae_ckpt']}, not with --vae-ckpt {vae_ckpt}")
         if frames != 100:
             raise ValueError("cached latents exist for --frames 100 only")
-        missing = [sim_id for sim_id in self.sim_ids if not (self.folder / f"{sim_id}.pt").is_file()]
-        if missing:
-            raise FileNotFoundError(f"{len(missing)} sims have no latents in {self.folder}, e.g. {missing[0]}")
+        self.folders, self.seed, self.epoch = [self.folder], seed, 0  # folder k holds orientation k (0: as stored)
+        if symmetries:
+            meta = json.loads((Path(symmetries) / "meta.json").read_text())  # written only when the cache is complete
+            if Path(meta["vae_ckpt"]).resolve() != Path(vae_ckpt).resolve():
+                raise ValueError(f"{symmetries} was encoded with {meta['vae_ckpt']}, not with --vae-ckpt {vae_ckpt}")
+            self.folders += [Path(symmetries) / f"sym{k}" / split for k in range(1, len(meta["symmetries"]))]
+        for orientation in self.folders:
+            missing = [sim_id for sim_id in self.sim_ids if not (orientation / f"{sim_id}.pt").is_file()]
+            if missing:
+                raise FileNotFoundError(f"{len(missing)} sims have no latents in {orientation}, e.g. {missing[0]}")
 
     def __len__(self) -> int:
         return len(self.sim_ids)
 
+    def start_epoch(self, epoch: int) -> None:
+        self.epoch = epoch
+
+    def symmetry_of(self, index: int) -> int:
+        """Orientation of sample `index` in the current epoch: uniform over the folders, fixed by (seed, epoch, index)."""
+        if len(self.folders) == 1:
+            return 0
+        digest = hashlib.blake2b(f"{self.seed}:{self.epoch}:{index}".encode(), digest_size=8).digest()
+        return int.from_bytes(digest, "little") % len(self.folders)  # well mixed: independent over epochs and sims
+
     def __getitem__(self, index: int) -> dict:
-        entry = torch.load(self.folder / f"{self.sim_ids[index]}.pt")
-        return {"latents": entry["latents"], "num_body": entry["num_body"], "gamma": entry["gamma"]}
+        symmetry = self.symmetry_of(index)
+        entry = torch.load(self.folders[symmetry] / f"{self.sim_ids[index]}.pt")
+        return {"latents": entry["latents"], "num_body": entry["num_body"], "gamma": entry["gamma"], "symmetry": symmetry}
 
 
 # ---------------------------------------------------------------- latent layout (frozen VAE encoder -> DiT input)

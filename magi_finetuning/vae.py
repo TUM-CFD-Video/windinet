@@ -31,6 +31,7 @@ NUM_RGB = 3
 
 
 VAE_CLIP_FRAMES = 16  # the VAE's native clip length (its position embedding covers 16 frames)
+VAE_TEMPORAL_PATCH = 4  # frames per latent frame (a single frame is encoded repeated this often)
 
 
 ADAPTER_HIDDEN = 32       # adapter width, activation and init as windinet's LTX colour-adapter run
@@ -280,6 +281,26 @@ def enable_vae_gradient_checkpointing(vae: ViTVAE) -> None:
         if isinstance(module, (ViTEncoder, ViTDecoder)):
             for block in module.blocks:
                 block.forward = lambda *a, _f=block.forward, **k: checkpoint(_f, *a, use_reentrant=False, **k)
+
+
+def repeat_frames(x: torch.Tensor) -> torch.Tensor:
+    """(B, C, K, H, W) -> (B, C, 4K, H, W): every frame 4 times in a row, the target of reconstruct_frames."""
+    B, C, K, H, W = x.shape
+    return x[:, :, :, None].expand(B, C, K, VAE_TEMPORAL_PATCH, H, W).reshape(B, C, K * VAE_TEMPORAL_PATCH, H, W)
+
+
+def reconstruct_frames(vae: ViTVAE, frames: torch.Tensor, noise_std: float = 0.0):
+    """Single frames, each encoded alone the way MAGI-1 encodes an image (data.encode_image: the frame repeated 4x
+    in time, the VAE's temporal patch, -> ONE latent frame) and decoded back to 4 frames.
+    frames (1, C, K, H, W) -> (reconstruction (1, C, 4K, H, W) in repeat_frames order, latents (K, 16, 1, h, w)).
+    noise_std > 0: the decoder sees latent + noise_std * N(0, I) (DPA's noise floor, raw latent units); the returned
+    latent stays the clean posterior mode."""
+    _, C, K, H, W = frames.shape
+    clips = frames[0].transpose(0, 1)[:, :, None].expand(K, C, VAE_TEMPORAL_PATCH, H, W)  # K clips of one frame x4
+    latent = DiagonalGaussianDistribution(vae.encoder(clips)).mode()[:, :, :1]
+    decoder_input = latent + noise_std * torch.randn_like(latent) if noise_std > 0 else latent
+    decoded = vae.decoder(decoder_input)  # (K, C, 4, H, W)
+    return decoded.transpose(0, 1).reshape(C, K * VAE_TEMPORAL_PATCH, H, W)[None], latent
 
 
 def reconstruct(vae: ViTVAE, video: torch.Tensor):

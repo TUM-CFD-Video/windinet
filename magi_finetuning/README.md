@@ -364,6 +364,25 @@ mass-equation fit on every transformed truth before a model is loaded. The initi
 - **All 8 against the 4 flips**: -0.0029 ± 0.0027 on VRMSE (within noise), MLW 54.5 against 56.6.
 - **Cost**: 8 rollouts per trajectory, about 26 s at 4 steps (one 64-step sample: 47 s).
 
+**On the 500 test sims** (job 2891147, `jobs/jupiter/magi1/symmetry_mean_500.sbatch`, 65 min, 311 core-h;
+`dit_experiments/full_14000_plus10000_lr5e-6_fast_on_F3/eval_symmetry_mean_4steps/`: summary.md, scores, and
+panels and videos of sims 0000, 0250, 0450 and 0456 for one sample and for the mean of 8). Mean ± std over sims:
+
+| prediction (4 steps, shift 5) | RMSE | VRMSE | 1-SSIM | MLW | gradient p99 |
+|---|---|---|---|---|---|
+| one sample | 0.0289 ± 0.0253 | 0.2399 ± 0.1187 (median 0.224) | 0.0275 ± 0.0287 | 63.9 ± 17.3 | 0.96 |
+| mean of the 4 flips | 0.0247 ± 0.0219 | 0.2039 ± 0.1068 (median 0.186) | 0.0219 ± 0.0246 | 57.1 ± 14.6 | 0.81 |
+| mean of all 8 symmetries | 0.0241 ± 0.0214 | 0.1990 ± 0.1054 (median 0.182) | 0.0209 ± 0.0237 | 54.9 ± 13.4 | 0.78 |
+| one sample, 64 steps, shift 3 (the earlier eval) | 0.0297 ± 0.0257 | 0.2464 ± 0.1206 | 0.0290 ± 0.0305 | 63.5 ± 16.5 | |
+| *Wan 256 (Harish's row 3)* | *0.028 ± 0.023* | *0.234 ± 0.114* | *0.025 ± 0.027* | *51.2 ± 8.6* | |
+
+- Mean of 8 against one sample: -0.0410 ± 0.0013, better on 480 of 500 sims; every gamma better (0.185 to 0.228
+  against 0.225 to 0.268). Mean of the 4 flips: -0.0360 ± 0.0012 (481 of 500).
+- One sample at 4 steps against one sample at 64 steps: -0.0064 ± 0.0005 (392 of 500 lower).
+- One sample from a transformed frame 0 against the stored orientation: +0.0072 ± 0.0012 (flips +0.004 to +0.005,
+  with x and y swapped +0.008 to +0.011).
+- The gradient ratio leaves out sims 0064 and 0158, whose truth has a zero 99th-percentile gradient in one field.
+
 **Fewer steps** (one sample each, same 31 sims): all worse than 4 steps with 4 chunks at once (0.2264).
 
 | steps per chunk | chunks at once | VRMSE | against 4 steps, 4 chunks (paired) | gradient p99 |

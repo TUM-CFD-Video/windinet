@@ -54,6 +54,14 @@ def run(args):
     normalization = Normalization.of_vae_checkpoint(args.vae_ckpt)  # the one the VAE was trained with
     accelerator.print(f"normalization: {normalization.describe()}")
     loader, sampler = make_loader(args, seed=FULL_FT["seed"])
+    dataset = loader.dataset  # the object the loader's workers copy at every epoch
+    epoch_aware = [sampler] + ([dataset] if hasattr(dataset, "start_epoch") else [])
+    orientations = len(getattr(dataset, "folders", [None]))
+    seen_orientations = [0] * orientations  # of this GPU's samples
+    if orientations > 1:
+        first = [dataset.symmetry_of(i) for i in range(len(dataset))]
+        accelerator.print(f"latent symmetries from {args.latent_symmetries}: {orientations} orientations per sim; "
+                          f"epoch 0 uses them {[first.count(k) for k in range(orientations)]} times")
     prior = LatentPrior(args.latent_prior, magi_config.runtime_config.scale_factor) if args.latent_prior else None
     if prior is not None:
         accelerator.print(f"latent prior from {args.latent_prior}: noise std per channel "
@@ -78,7 +86,7 @@ def run(args):
     # deliberately NOT passed in: Accelerate would step it once per GPU, i.e. too fast.
     model, optimizer, loader = accelerator.prepare(model, optimizer, loader)
     # Same data order as one long job: rebuild the epoch, skip what this GPU already saw.
-    batches = batches_from(loader, accelerator, progress["micro_batches_done"], epoch_aware=[sampler])
+    batches = batches_from(loader, accelerator, progress["micro_batches_done"], epoch_aware=epoch_aware)
     micro_batches_done = progress["micro_batches_done"]
     if step > 0:
         restore_random_state(accelerator, checkpoint_dir_for_resume(args), progress["world_size"], step)
@@ -104,6 +112,8 @@ def run(args):
             channel_weight=None if prior is None else prior.loss_weight,
         )
         recent_losses.append(loss)
+        if "symmetry" in batch:
+            seen_orientations[int(batch["symmetry"])] += 1
 
         # Only every grad_accum-th micro-step is a real optimizer step.
         if not accelerator.sync_gradients:
@@ -119,6 +129,8 @@ def run(args):
 
         if checkpoint_dir is not None and (step == args.steps or step % args.save_every == 0):
             save_full_checkpoint(accelerator, model, optimizer, checkpoint_dir, step, args.save_optimizer)
+            if orientations > 1:
+                accelerator.print(f"orientations of this GPU's samples in this job so far: {seen_orientations}")
         if step >= args.steps:
             break
         if args.max_minutes is not None and all_gpus_out_of_time(start_time, args.max_minutes):

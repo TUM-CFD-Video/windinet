@@ -66,6 +66,10 @@ def parse_args():
                    help="full FT: folder of pre-computed latents (utils/precompute_latents.py, e.g. "
                         "$SCRATCH/magi1_latents_F3): training reads them instead of encoding every sample with the "
                         "VAE. Same data order; needs --frames 100 and the VAE they were encoded with")
+    p.add_argument("--latent-symmetries", default=None, metavar="DIR",
+                   help="full FT, with --latents: folder of utils/precompute_latents.py --symmetry-root. Every sample "
+                        "is read in one of the 8 orientations of the square (flips, x and y swapped), which are all "
+                        "solutions of the Euler equations: 8 valid versions of every sim (data.CachedLatents)")
     p.add_argument("--latent-prior", default=None, metavar="STATS_JSON",
                    help="full FT: flow matching in the standardized latent space (dit.LatentPrior): noise with the "
                         "latents' per-channel mean and std, loss / std^2. The file is <latents>/stats.json of "
@@ -82,6 +86,8 @@ def parse_args():
         args.lr_min = FULL_FT["eta_min"]
     if args.context_noise and not (args.full_finetune and args.clean_chunks):
         raise ValueError("--context-noise needs --full-finetune and --clean-chunks (it noises the clean context chunks)")
+    if args.latent_symmetries and not args.latents:
+        raise ValueError("--latent-symmetries needs --latents (the orientation as stored comes from there)")
     if not args.full_finetune and (args.tf32 or args.compile or args.checkpoint_layers is not None or args.latents
                                    or args.latent_prior):
         raise ValueError("--tf32, --compile, --checkpoint-layers, --latents and --latent-prior are full-FT options")

@@ -1,5 +1,5 @@
 #!/bin/bash
-#SBATCH --job-name=wh_finetune_vae_4gpu
+#SBATCH --job-name=ig_finetune_vae_4gpu
 #SBATCH --account=e-dev-2026d09-262
 #SBATCH --partition=booster
 #SBATCH --nodes=1
@@ -43,7 +43,7 @@ PYTHON=python
 export SCRATCH="${SCRATCH_e_dev_2026d09_262}"
 export HF_HUB_OFFLINE=1
 export WANDB_MODE=offline  # compute nodes have no internet
-export WINDINET_HF_CACHE=/e/project1/e-dev-2026d09-262/wh_work/ltx_pretrained_wh
+export WINDINET_HF_CACHE=/e/project1/e-dev-2026d09-262/ig_work/ltx_pretrained_ig
 export HF_HUB_CACHE="${WINDINET_HF_CACHE}"
 export PYTHONPATH="${PWD}:${PYTHONPATH:-}"  # windinet is not pip-installed in the venv
 
@@ -74,8 +74,23 @@ OUT_DIR=$("${PYTHON}" -c "import yaml,sys;print(yaml.safe_load(open(sys.argv[1])
 printf '%s\t%s\t%s\t%s\t%s\n' "$(date -Is)" "${SLURM_JOB_ID}" "${SLURM_JOB_NAME}" \
     "${BASE_CONFIG}" "${OUT_DIR}" >> logs/jupiter/INDEX.tsv
 
+export MASTER_PORT=$(python - <<'PY'
+import socket
+s = socket.socket()
+s.bind(('', 0))
+print(s.getsockname()[1])
+s.close()
+PY
+)
+echo "MASTER_PORT: $MASTER_PORT"
+
+export MASTER_ADDR=$(scontrol show hostname $SLURM_NODELIST | head -n 1)
+echo "MASTER_ADDR: $MASTER_ADDR"
+
 "${PYTHON}" -m accelerate.commands.launch \
     --multi_gpu \
     --num_machines 1 \
     --num_processes 4 \
+    --main_process_port "$MASTER_PORT" \
+    --main_process_ip "$MASTER_ADDR" \
     scripts/finetune_vae.py "${RUN_CONFIG}"

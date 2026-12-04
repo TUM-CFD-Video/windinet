@@ -19,6 +19,7 @@ image-to-video "prefix inpainting", video_generate.py try_pad_prefix_video).
 
 import functools
 import json
+import math
 
 import torch
 import torch.nn as nn
@@ -101,6 +102,58 @@ def gamma_embedding():
     )).cuda()
 
 
+class NamedScalarEmbedding(ScalarEmbedding):
+    """ScalarEmbedding for several scalars (SRBA: Mach number, bubble count, ...) that knows which is which.
+
+    The plain ScalarEmbedding runs every scalar through ONE shared MLP, so a scalar's tokens depend only on its
+    value normalized to [0, 1], and the DiT's cross-attention sees the conditioning tokens as an unordered set.
+    With two scalars, (Mach 1.3, 5 bubbles) and (Mach 2.1, 1 bubble) both give the set {f(0), f(1)}: the same
+    condition. Here each scalar's Fourier features get a one-hot of its index appended before the MLP, so the
+    same value of different scalars gives different tokens. (One scalar, Euler's gamma: gamma_embedding, unchanged.)
+    """
+
+    def __init__(self, config: ScalarConditioningConfig, time_features: int = 0):
+        super().__init__(config)
+        first = self.mlp[0]
+        self.mlp[0] = nn.Linear(first.in_features + self.num_scalars + 2 * time_features, first.out_features)
+        nn.init.normal_(self.mlp[0].weight, std=0.02)  # as ScalarEmbedding._init_weights
+        nn.init.zeros_(self.mlp[0].bias)
+        self.register_buffer("identity", torch.eye(self.num_scalars))
+        # time_features > 0: the "frame" scalar (frame index / 100) also gets its own sin/cos features, periods from
+        # 200 frames down to 2 frames (geometric), so neighbouring frames (0.00 vs 0.01 / 0.02) are far apart. The
+        # shared Fourier features peak at 8 cycles per unit (frames 0 and 2: ~1 rad apart). Other rows get zeros.
+        self.time_row = config.scalar_names.index("frame") if time_features else None
+        self.register_buffer("time_frequencies", torch.logspace(math.log10(0.5), math.log10(50.0), time_features)
+                             if time_features else torch.zeros(0))
+
+    def forward(self, scalars: torch.Tensor) -> torch.Tensor:
+        with torch.autocast(device_type=scalars.device.type, enabled=False):  # fp32, see ScalarEmbedding.forward
+            batch_size = scalars.shape[0]
+            features = self.fourier(self.normalize(scalars)).float()  # (B, n, 2F)
+            parts = [features, self.identity.float().expand(batch_size, -1, -1)]
+            if self.time_row is not None:
+                t = self.normalize(scalars)[:, self.time_row, None].float()
+                phase = 2 * math.pi * t * self.time_frequencies.float()  # (B, T)
+                rows = torch.zeros(batch_size, self.num_scalars, 2 * phase.shape[1], device=scalars.device)
+                rows[:, self.time_row] = torch.cat([phase.sin(), phase.cos()], dim=-1)
+                parts.append(rows)
+            features = torch.cat(parts, dim=-1)
+            embeddings = self.mlp(features.to(self.mlp[0].weight.dtype))
+            return embeddings.view(batch_size, self.num_scalars * self.config.num_tokens_per_scalar,
+                                   self.config.embedding_dim)
+
+
+def scalar_embedding(names, ranges: dict, time_features: int = 0, device="cuda"):
+    """The conditioning embedding for these scalars: Euler's gamma alone -> gamma_embedding (as every Euler
+    checkpoint), several -> NamedScalarEmbedding (datasets.DatasetSpec.scalars / scalar_ranges)."""
+    if tuple(names) == ("gamma",):
+        return gamma_embedding().to(device)
+    return NamedScalarEmbedding(ScalarConditioningConfig(
+        enabled=True, scalar_names=list(names), scalar_ranges={n: tuple(ranges[n]) for n in names},
+        embedding_dim=4096,
+    ), time_features).to(device)
+
+
 class Model(nn.Module):
     """DiT + scalar embedding as one module so DDP syncs both."""
 
@@ -108,11 +161,18 @@ class Model(nn.Module):
         super().__init__()
         self.dit, self.scalar_emb = dit, scalar_emb
 
-    def forward(self, x, t, gamma, n_chunks, tok_per_chunk):
-        y = self.scalar_emb(gamma)[:, None].expand(n_chunks, 1, -1, -1)  # (chunks, 1, L, 4096): T5 slot
+    def forward(self, x, t, gamma, n_chunks, tok_per_chunk, kv_range=None):
+        """gamma: the conditioning scalars, (1, n) for the whole sequence or (n_chunks, n) one row per chunk
+        (packed one-step pairs, magi_finetuning/onestep.py). kv_range: (n_chunks, 2) token range each chunk
+        attends to; default block-causal."""
+        if gamma.shape[0] == n_chunks:  # each chunk its own conditioning tokens (MAGI's per-chunk T5 slot)
+            y = self.scalar_emb(gamma)[:, None]
+        else:
+            y = self.scalar_emb(gamma)[:, None].expand(n_chunks, 1, -1, -1)  # (chunks, 1, L, 4096): T5 slot
         mask = torch.ones(n_chunks, 1, y.shape[2], device=x.device)
-        # Block-causal: chunk i attends to chunks 0..i (MAGI's generate_default_kvrange layout).
-        kv_range = torch.tensor([[0, (i + 1) * tok_per_chunk] for i in range(n_chunks)], device=x.device, dtype=torch.int32)
+        if kv_range is None:  # block-causal: chunk i attends to chunks 0..i (MAGI's generate_default_kvrange layout)
+            kv_range = torch.tensor([[0, (i + 1) * tok_per_chunk] for i in range(n_chunks)], device=x.device,
+                                    dtype=torch.int32)
         return self.dit(x, t, y, caption_dropout_mask=torch.zeros(1, dtype=torch.bool, device=x.device),
                         xattn_mask=mask, kv_range=kv_range, inference_params=None,
                         range_num=n_chunks, denoising_range_num=n_chunks, slice_point=0, fwd_extra_1st_chunk=False)
@@ -257,8 +317,10 @@ def rollout(model, image_latent, gamma, num_chunks: int, tokens_per_chunk: int, 
 # ---------------------------------------------------------------- loading a trained DiT (train_lora.py / train_full.py checkpoints)
 
 
-def load_trained_dit(checkpoint: str):
+def load_trained_dit(checkpoint: str, scalars=None):
     """DiT + gamma embedding from a train_lora.py or train_full.py checkpoint (type detected from its keys).
+    scalars: (names, ranges) of the conditioning embedding (default Euler's gamma; one-step SRBA runs record
+    theirs in args.yaml next to the checkpoints).
 
     Returns (model, magi_config, is_full_finetune).
     """
@@ -273,7 +335,7 @@ def load_trained_dit(checkpoint: str):
     else:
         dit = dit.float()  # full-FT checkpoints hold every weight; compute runs under bf16 autocast
 
-    model = Model(dit, gamma_embedding())
+    model = Model(dit, gamma_embedding() if scalars is None else scalar_embedding(*scalars))
     missing, unexpected = model.load_state_dict(state, strict=False)
     if unexpected:
         raise ValueError(f"{checkpoint}: weights the model doesn't have: {unexpected[:5]}")
