@@ -27,6 +27,11 @@ accurately enough to be the latent space of a flow model?
 | 5 | + 40 epochs instead of 20 (**final Euler VAE**) | 0.084 | 0.074 | 0.076 | 0.081 | **0.079** |
 | | *LTX-Video VAE (Weihao's thesis)* | | | | | *0.081* |
 
+![Pressure before and after the decoder fix](figures/euler_vae_pressure.png)
+
+*Pressure at frame 50 of a test simulation: true field, VAE reconstruction and error. Top: step 1. Bottom: final VAE.*
+
+
 ## What we learned
 
 - **The decoder could not carry pressure.** MAGI-1's decoder rebuilds each pixel from only 4 output values.
@@ -43,6 +48,8 @@ accurately enough to be the latent space of a flow model?
 
 ## Code
 
-- `magi_finetuning/train/train_vae.py`, final settings:
-  `--recon-loss vrmse_per_channel --io-lr-mult 20 --decoder-extra-channels 16 --decoder-refine-channels 64 --epochs 40`.
-- Architecture: `magi_finetuning/vae.py`.
+Training: `magi_finetuning/train/train_vae.py`; architecture: `magi_finetuning/vae.py`. Final settings:
+
+```
+--recon-loss vrmse_per_channel --io-lr-mult 20 --decoder-extra-channels 16 --decoder-refine-channels 64 --epochs 40
+```

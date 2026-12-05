@@ -11,11 +11,9 @@ or over the rollout?
 
 - **Model:** the best model of report 09.
 - **Case:** a hard simulation (Mach 2.1, 5 bubbles), channel velocity y.
-- **Fine detail:** the spectral power at wavenumbers of 32 cycles per domain and above, relative to the truth's.
-  It is averaged over frames 10 to 90.
-- **Error:** relative RMSE at frame 90.
-- **Teacher forced:** one prediction from the true previous frame.
-- **Rollout:** 9 predictions from frame 0, each starting from the previous prediction.
+- **Fine detail:** spectral power at wavenumbers ≥ 32 cycles per domain, relative to the truth's, averaged over
+  frames 10 to 90. **Error:** relative RMSE at frame 90.
+- **Teacher forced:** one prediction from the true previous frame. **Rollout:** 9 predictions from frame 0.
 
 ## Results
 
@@ -26,6 +24,11 @@ or over the rollout?
 | teacher forced, 4 sampler steps | 0.53 | 0.24 |
 | rollout, 4 sampler steps | 0.47 | 0.67 |
 | mean of 8 rollouts | 0.28 | – |
+
+![Truth, VAE round trip, one step, rollout and mean of 8 at frame 90](figures/srba_detail_frame90.png)
+
+*Frame 90 of the Mach 2.1, 5-bubble simulation. The VAE and a single step keep most detail; after 9 steps the shapes have drifted, and the mean of 8 is smooth.*
+
 
 On the whole test set:
 

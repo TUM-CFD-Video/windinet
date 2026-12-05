@@ -2,11 +2,8 @@
 
 Ishwar Govind · Oct to Dec 2026 · read this page first, then the summary and reports 01 to 12
 
-## What this is
-
-We finetune **MAGI-1**, an open video diffusion model (Sand AI, 2025), to predict 2D compressible flows. The
-results are scored the same way as the WindiNet models. Everything starts from the released MAGI-1 weights; no
-model is trained from scratch.
+We finetune **MAGI-1**, an open video diffusion model (Sand AI, 2025), to predict 2D compressible flows, starting
+from the released weights, and score the results the same way as the WindiNet models.
 
 ## MAGI-1 in brief
 
@@ -14,11 +11,8 @@ model is trained from scratch.
   latent channels. A 256×256 frame becomes a 32×32×16 latent.
 - **DiT.** A 4.5-billion-parameter diffusion transformer generates the latent video chunk by chunk (24 frames
   per chunk). Each chunk is conditioned on the chunks before it, so a video of any length can be rolled out.
-- **Our changes.**
-  - The VAE takes and returns 4 physical channels instead of RGB.
-  - The text prompt is replaced by a few numbers, the simulation's parameters, through a small learned
-    embedding.
-  - All weights are then finetuned (no LoRA, except in two early runs).
+- **Our changes.** The VAE takes and returns 4 physical channels instead of RGB. The text prompt is replaced by
+  the simulation's parameters through a small learned embedding. All weights are finetuned.
 
 ## Data
 
@@ -32,12 +26,16 @@ model is trained from scratch.
 
 SRBA is the `FluidVerse/2D_SRBA_OOOO` dataset on Hugging Face.
 
+![One Euler and one SRBA simulation](figures/data_examples.png)
+
+*Density over time. Top: an Euler simulation (γ 1.13). Bottom: SRBA, a Mach 2.1 shock (entering from the left) hitting 5 bubbles.*
+
+
 ## How results are scored
 
-- **VRMSE:** RMSE per field divided by the field's standard deviation, in normalized units, then averaged over
-  the fields. Lower is better; 0 is perfect.
-- It is computed on frames 10, 20, …, 90, with the model rolled out from the true frame 0 only, then averaged
-  over the test simulations. Some tables add RMSE, 1−SSIM and MLW, as in the WindiNet comparison table.
+- **VRMSE:** RMSE per field divided by the field's standard deviation (normalized units), averaged over the
+  fields; lower is better. Computed on frames 10, 20, …, 90 with the model rolled out from the true frame 0,
+  then averaged over the test simulations. Some tables add RMSE, 1−SSIM and MLW, as in the WindiNet table.
 - **VAE round trip:** encode the true frames and decode them again. A model working in latent space cannot
   score better than this.
 
@@ -45,16 +43,15 @@ SRBA is the `FluidVerse/2D_SRBA_OOOO` dataset on Hugging Face.
 
 - **Video model:** MAGI-1 used as released, generating chunks of 24 frames (Euler, reports 02 to 04).
 - **One-step model [N_in, N_out, stride]:** given N_in frames, predict N_out frames that are stride frames later.
-  - [1, 1, 10] predicts frame t + 10 from frame t. Nine steps reach frame 90.
-  - It is the same DiT, shown one clean chunk (frame t) and one chunk to generate (frame t + 10).
-- **Rollout:** repeated prediction, where each step starts from the model's own previous output.
-- **Teacher forced:** one prediction from the true previous frame instead.
+  [1, 1, 10] predicts frame t + 10 from frame t, so nine steps reach frame 90. It is the same DiT, shown one clean
+  chunk (frame t) and one chunk to generate (frame t + 10).
+- **Rollout:** repeated prediction, each step starting from the model's own previous output. **Teacher forced:**
+  one prediction from the true previous frame instead.
 - **Sampler steps:** denoising steps per prediction. We use 4 unless stated.
 - **8 orientations (D4):** the flips and x/y swaps of the square. They leave the equations unchanged.
 - **Mean of 8:** roll out from all 8 orientations of frame 0, map each rollout back, and average.
 
 ## Code and model
 
-- Code: windinet repository, branch `dev-ishwar`, package `magi_finetuning/`. Its `README.md` has the detailed
-  notes.
-- Best SRBA model: `PretrainedVideoModels/magi1-4.5b-onestep-srba` on Hugging Face (private; ask for access).
+Code: windinet repository, branch `dev-ishwar`, package `magi_finetuning/` (its `README.md` has detailed notes).
+Best SRBA model: `PretrainedVideoModels/magi1-4.5b-onestep-srba` on Hugging Face (private; ask for access).

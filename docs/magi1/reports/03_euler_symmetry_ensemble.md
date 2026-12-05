@@ -9,10 +9,8 @@ this at sampling time, and in training?
 
 ## Setup
 
-- **Mean of 8 (no retraining):**
-  - Transform frame 0 in each of the 8 ways (4 flips, each with and without the x/y swap).
-  - Roll out from each, map the result back, and average the 8 predictions.
-  - Cost: 8 rollouts, about 26 s per simulation.
+- **Mean of 8 (no retraining):** roll out from the 8 flipped and swapped versions of frame 0, map each result
+  back, and average. Cost: 8 rollouts, about 26 s per simulation.
 - **Training on 8 orientations:** continue the best model of report 02 for 6000 steps at lr 2e-6, with every
   training sample shown in a random orientation.
 - **Sampler:** 4 sampler steps throughout. This scored better than 64 steps and is about 15× faster.
@@ -35,17 +33,18 @@ The model trained on 8 orientations was scored on 31 test simulations only:
 | before | 0.226 | 0.189 |
 | after | **0.217** | **0.173** |
 
+![Truth, one sample, mean of the 4 flips and mean of 8](figures/euler_mean_of_8.png)
+
+*Density of test simulation 0456 (γ 1.76) at frames 50 and 90. The mean of 8 has the lowest error but is visibly smoother.*
+
+
 ## What we learned
 
 - **The mean of 8 beats the Wan model on VRMSE, RMSE and 1−SSIM.** It improves 480 of the 500 simulations.
-- **The mean is blurrier than one sample.** Its sharpest gradients reach 0.78 of the truth's, against 0.97.
-  - A per-pixel median, or the mean's large scales combined with one sample's fine detail, recovers most of the
-    sharpness while keeping 79 to 91% of the gain.
-- **The orientation matters more than the random seed.**
-  - The 4 flips beat 4 random seeds (0.192 against 0.209).
-  - Only 24% of the error changes with the seed.
-- **The error comes from piling up over the rollout.** With the true earlier chunks as input, the error is 0.148
-  instead of 0.240; each chunk adds about the same error of its own.
+- **The mean is blurrier than one sample** (sharpest gradients 0.78 of the truth's, against 0.97). A per-pixel
+  median recovers some sharpness and keeps 91% of the gain.
+- **The orientation matters more than the random seed.** The 4 flips beat 4 random seeds (0.192 against 0.209).
+- **The error piles up over the rollout.** Given the true earlier chunks, the error is 0.148 instead of 0.240.
 - **Training on 8 orientations removed the memorization.** Training simulations got worse (0.189 to 0.214)
   while unseen ones got better.
 
