@@ -1,31 +1,32 @@
-# 07 · SRBA: single-frame VAE
+# 07 · SRBA: a VAE for single frames
 
-SRBA 256×256 · 19 to 25 Nov 2026
+SRBA (101-frame version), 60 test simulations · 19 to 25 Nov 2026
 
 ## Question
 
-What VAE should the one-step SRBA models use? Each frame is encoded on its own, and the channels are density,
-velocity x, velocity y and pressure.
+The one-step models (reports 08 to 12) encode each frame on its own. What VAE should they use?
 
 ## Setup
 
-- **Design:** the F3 design from Euler (report 01):
-  - wider decoder output and a small conv stack;
+- **Design:** the same as the final Euler VAE (report 01):
+  - 16 extra decoder output values per pixel and a small conv stack;
   - loss = VRMSE per channel;
-  - 20× learning rate on the 4-channel layers.
-- **Single frames:** each frame is repeated 4 times to fill one latent, with 8 frames per simulation per batch.
-- **D4 version:** continues from the first VAE with each frame in a random one of the 8 orientations. The
-  velocity channels stay in the shock's frame of reference: x along the shock's travel, y across it.
+  - 20× learning rate on the new 4-channel layers.
+- **Single frames:** a frame is repeated 4 times to fill one latent, because the VAE compresses 4 frames into
+  one. Each batch takes 8 random frames per simulation.
+- **8-orientation version:** continues from the first SRBA VAE with each frame in a random orientation.
+  - The velocity channels are kept in the shock's frame: x along the shock's travel, y across it.
+  - So a swap of x and y does not swap the velocity channels.
 
 ## Results
 
-| VAE | Start | Steps | Validation VRMSE |
-|-------------------------|--------------------|----------|----------------|
-| from Euler F3 (cancelled) | Euler F3 VAE | 125 of 263 | 0.085 |
+| VAE | Started from | Steps | Validation VRMSE |
+|----------------------------------|--------------------|-----|----------------|
+| from the Euler VAE (stopped early) | final Euler VAE | 125 | 0.085 |
 | single frames | released MAGI-1 VAE | 2000 | 0.046 |
-| **D4, shock frame** | the single-frame VAE | +4000 | **0.041** |
+| **single frames, 8 orientations** | the single-frame VAE | +4000 | **0.041** |
 
-The single-frame VAE was also scored on the test set: round trip 0.047 on 60 simulations, frames 10 to 90.
+The single-frame VAE on the test set (frames 10 to 90, 60 simulations): round-trip VRMSE 0.047.
 
 | Channel | Density | Velocity x | Velocity y | Pressure |
 |-------|-------|----------|----------|--------|
@@ -33,14 +34,15 @@ The single-frame VAE was also scored on the test set: round trip 0.047 on 60 sim
 
 ## What we learned
 
-- **The released VAE adapts to SRBA quickly.** We no longer need Euler's VAE as a starting point, and that run
-  was stopped.
+- **The released VAE adapts to SRBA quickly.** Starting from the Euler VAE brings no benefit, so that run was
+  stopped.
 - **Velocity y is the hardest channel.** It is the small velocity across the shock, which matters most where
   the shock hits the bubbles.
-- **The D4 VAE is used by every DiT from report 09 on.** It is also the VAE uploaded to Hugging Face.
-- **It leaves an 8-pixel grid pattern in its reconstructions.** Report 11 tries to remove it.
+- **The 8-orientation VAE is used by every model from report 09 on.** It is the one published with the best
+  model.
+- **It leaves a faint 8-pixel grid pattern in its reconstructions.** Report 11 tries to remove it.
 
-## Where
+## Code
 
-- Runs: `magi1_outputs/srba/vae_frames/`, `vae_frames_d4/` and `vae_from_F3/`.
-- Checkpoint: `magi1_vae_srba_frames_d4`.
+`magi_finetuning/train/train_vae.py --frames-per-sim 8`, plus `--d4-shock` for the 8-orientation version.
+The test-set score comes from `magi_finetuning/eval/srba_vae_eval.py`.

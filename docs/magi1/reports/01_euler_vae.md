@@ -1,46 +1,48 @@
-# 01 · Euler: a MAGI-1 VAE for four physical fields
+# 01 · Euler: adapting the MAGI-1 VAE to four physical fields
 
-Euler 256×256 · 21 to 25 Oct 2026
+Euler, 500 test simulations · 21 to 25 Oct 2026
 
 ## Question
 
-The MAGI-1 VAE was trained on RGB video. Can it be finetuned to encode density, momentum x, momentum y and
-pressure well enough to serve as the latent space for a physics model?
+The MAGI-1 VAE was trained on RGB video. Can it learn to encode density, momentum x, momentum y and pressure
+accurately enough to be the latent space of a flow model?
 
 ## Setup
 
-- **Start:** the released MAGI-1 VAE, with input and output widened from 3 to 4 channels.
-- **Training:** full finetune of encoder and decoder, 20 epochs (40 for F3), 4 GPUs.
-- **Each run changes one thing** compared with the run before it.
-- **Score:** VRMSE per field over frames 1 to 100 on the 500 test simulations, then the mean over fields.
+- **Start:** the released MAGI-1 VAE. Its first and last layers are widened from 3 to 4 channels; the
+  4th (pressure) starts at zero.
+- **Training:** encoder and decoder fully finetuned for 20 epochs on 4 GPUs. Each step in the table below changes
+  one thing compared with the step before.
+- **Score:** VRMSE per field over all 100 predicted frames, test set.
 
 ## Results
 
-| VAE | What changed | Density | Mom. x | Mom. y | Pressure | Mean |
-|-----------------------|---------------------------------------------|-------|------|------|--------|---------|
-| released, not finetuned | pressure input = mean of the RGB filters | 0.446 | 0.468 | 0.461 | 1.501 | 0.719 |
-| official | Weihao's LTX recipe: pooled RMSE + H1 + SDS | 0.358 | 0.102 | 0.108 | 1.104 | 0.418 |
-| B | loss = VRMSE per field | 0.154 | 0.075 | 0.077 | 1.191 | 0.374 |
-| AB | B + 20× learning rate on the 4-channel layers | 0.815 | 0.075 | 0.077 | 0.388 | 0.339 |
-| E | AB + wider decoder output + small conv stack | 0.087 | 0.078 | 0.080 | 0.085 | 0.082 |
-| **F3** | **E trained for 40 epochs** | 0.084 | 0.074 | 0.076 | 0.081 | **0.079** |
-| *LTX VAE (Weihao)* | | | | | | *0.081* |
+| Step | What changed | Density | Mom. x | Mom. y | Pressure | Mean |
+|----|------------------------------------------------------------|-------|------|------|--------|---------|
+| 0 | released VAE, not finetuned (pressure read through the mean of the RGB filters) | 0.446 | 0.468 | 0.461 | 1.501 | 0.719 |
+| 1 | finetuned with the LTX-Video recipe (pooled RMSE + gradient loss) | 0.358 | 0.102 | 0.108 | 1.104 | 0.418 |
+| 2 | loss = VRMSE per field instead of pooled RMSE | 0.154 | 0.075 | 0.077 | 1.191 | 0.374 |
+| 3 | + 20× learning rate on the new 4-channel layers | 0.815 | 0.075 | 0.077 | 0.388 | 0.339 |
+| 4 | + wider decoder output and a small conv stack | 0.087 | 0.078 | 0.080 | 0.085 | 0.082 |
+| 5 | + 40 epochs instead of 20 (**final Euler VAE**) | 0.084 | 0.074 | 0.076 | 0.081 | **0.079** |
+| | *LTX-Video VAE (Weihao's thesis)* | | | | | *0.081* |
 
 ## What we learned
 
-- **The decoder could not represent pressure.** It rebuilds each pixel from only 4 numbers, so density and
-  pressure competed for them. The recipe change alone gave either pressure or density, never both (B, AB).
-- **The fix was architectural.** Run E lets the decoder produce 16 extra values per pixel and adds a small
-  conv stack. Pressure error fell from 1.10 to 0.085.
+- **The decoder could not carry pressure.** MAGI-1's decoder rebuilds each pixel from only 4 output values.
+  - Density and pressure competed for those values.
+  - Changing the loss or learning rate gave either good pressure or good density, never both (steps 2 and 3).
+- **The fix was architectural (step 4).** The decoder now produces 16 extra values per pixel, followed by a
+  3-layer conv stack. Pressure error fell from 1.10 to 0.085, and the other fields stayed good.
 - **Other changes did not help:**
-  - initializing the pressure filter differently;
-  - log variables;
-  - dropping SDS.
-- **F3 is the VAE used for all Euler DiT runs.** It matches the LTX VAE.
-- **Remaining gap:** F3 still trails the WindiNet VAE on structure (1−SSIM 0.024 against 0.005 on frames
-  40 to 90). An 8×8 patch grid is visible in its errors.
+  - initializing the pressure filter from the RGB filters;
+  - log-transformed density and pressure;
+  - dropping the score-distillation loss.
+- **Remaining weakness: structure.** The final VAE matches the LTX-Video VAE on VRMSE but trails the WindiNet VAE
+  on structure (1−SSIM 0.024 against 0.005 on frames 40 to 90). Its errors show the 8×8 patch grid.
 
-## Where
+## Code
 
-- Run notes: `magi1_outputs/vae_experiments/EXPERIMENTS.md`.
-- Checkpoint: `magi1_vae_F3_vrmse_loss_io_lr20_wide16_refine64_40epochs`.
+- `magi_finetuning/train/train_vae.py`, final settings:
+  `--recon-loss vrmse_per_channel --io-lr-mult 20 --decoder-extra-channels 16 --decoder-refine-channels 64 --epochs 40`.
+- Architecture: `magi_finetuning/vae.py`.

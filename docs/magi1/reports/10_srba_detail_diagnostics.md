@@ -1,20 +1,21 @@
 # 10 · SRBA: where is the fine detail lost?
 
-SRBA, 101-frame data · 1 to 2 Dec 2026
+SRBA (101-frame version) · 1 to 2 Dec 2026
 
 ## Question
 
-Predictions look smoother than the truth. Is the detail lost in the VAE, in a single model step, in the sampler,
+Predictions look smoother than the truth. Is the detail lost in the VAE, in a single prediction, in the sampler,
 or over the rollout?
 
 ## Setup
 
-- **Model:** the baseline from report 09.
-- **Case:** one hard simulation (Mach 2.1, 5 bubbles), channel velocity y.
-- **"Teacher forced":** a single model step from the true previous frame.
-- **"Rollout":** model steps from frame 0, each starting from the model's own previous output.
-- **Fine detail:** power at wavenumbers k ≥ 32, as a fraction of the truth's, averaged over frames 10 to 90.
+- **Model:** the best model of report 09.
+- **Case:** a hard simulation (Mach 2.1, 5 bubbles), channel velocity y.
+- **Fine detail:** the spectral power at wavenumbers of 32 cycles per domain and above, relative to the truth's.
+  It is averaged over frames 10 to 90.
 - **Error:** relative RMSE at frame 90.
+- **Teacher forced:** one prediction from the true previous frame.
+- **Rollout:** 9 predictions from frame 0, each starting from the previous prediction.
 
 ## Results
 
@@ -26,7 +27,7 @@ or over the rollout?
 | rollout, 4 sampler steps | 0.47 | 0.67 |
 | mean of 8 rollouts | 0.28 | – |
 
-On the full test set with 32 sampler steps instead of 4:
+On the whole test set:
 
 | Sampler steps | One rollout | Mean of 8 |
 |-------------|-----------|---------|
@@ -35,15 +36,16 @@ On the full test set with 32 sampler steps instead of 4:
 
 ## What we learned
 
-- **Most of the error comes from drift over the rollout, not from a single step.** The error is 0.24 after one
-  step and 0.67 after nine.
-- **More sampler steps give sharper but less accurate fields.** Sharper fields put fine structure in slightly
-  wrong places, which VRMSE penalizes. We keep 4 steps.
-- **Autoguidance (steering with an earlier checkpoint) had no visible effect.**
-- **Averaging 8 rollouts removes most of the remaining detail.** That is the price of its lower error.
-- **Next steps:** train the model on its own rollouts (pushforward, report 12). PatchGAN and training a DiT
-  from scratch on the SDS VAEs were skipped.
+- **Most of the error comes from errors piling up over the rollout.** One prediction has error 0.24; after nine
+  it is 0.67.
+- **More sampler steps give sharper but less accurate fields.** The extra fine structure is slightly misplaced,
+  which VRMSE penalizes, so we keep 4 steps.
+- **Guiding the model with an earlier, weaker checkpoint (autoguidance) had no effect.**
+- **The mean of 8 removes most of the remaining detail.** That is the price of its lower error.
+- **Decision:** next, train the model on its own predictions (pushforward, report 12), rather than on sharpness.
 
-## Where
+## Code
 
-- Panels, spectra and videos: `magi1_outputs/srba/panel4/`.
+- Panels, spectra and videos: `magi_finetuning/eval/onestep_eval.py --panel-sims` (uses `eval/panel4.py`).
+- Single-frame probe: `magi_finetuning/eval/detail_probe.py`.
+- Sampler steps: `onestep_eval.py --sampler-steps`.
