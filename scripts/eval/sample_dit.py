@@ -17,7 +17,7 @@ from pathlib import Path
 import torch
 import typer
 
-from wanflow.data.frames import FrameSampler
+from wanflow.data.dataset import FrameDataset
 from wanflow.data.specs import SPECS
 from wanflow.dit.conditioning import TextTokens
 from wanflow.dit.config import SampleConfig
@@ -49,7 +49,7 @@ def main(
         if adapter.changes is not None:
             raise typer.BadParameter(f"{cfg.adapter} encodes changes; this script encodes states")
         spec = SPECS[run_dataset(cfg.adapter)]
-        frames, _ = FrameSampler(h5, [sid], None, 0, consecutive=True, spec=spec)[0]
+        frames, _ = FrameDataset(h5, [sid], None, 0, consecutive=True, spec=spec)[0]
         init = vae.encode(adapter(adapter.select(frames.to(device)))[0].movedim(0, 1)[None])
     shape = init.shape if init is not None else (1, 16, (cfg.frames - 1) // 4 + 1, cfg.height // 8, cfg.width // 8)
     dit = WanDiT(device, load=Path(cfg.load) / "dit.pt" if cfg.load else None)

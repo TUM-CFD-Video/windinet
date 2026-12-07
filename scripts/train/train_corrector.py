@@ -26,7 +26,7 @@ from wanflow.corrector.config import CorrectorStageConfig
 from wanflow.corrector.data import RolloutFields, Windows
 from wanflow.corrector.evaluate import evaluate
 from wanflow.corrector.model import Corrector, rollout, teacher_forced
-from wanflow.data.frames import load_field_stats
+from wanflow.data.reader import load_field_stats
 from wanflow.data.specs import EULERMQ
 from wanflow.distributed import all_mean, rank, shard, sync, world
 from wanflow.dit.latents import encode_info

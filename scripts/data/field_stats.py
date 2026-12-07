@@ -13,7 +13,7 @@ import h5py
 import numpy as np
 import typer
 
-from wanflow.data.frames import read_field, sim_ids
+from wanflow.data.reader import read_field, sim_ids
 from wanflow.data.specs import SPECS
 
 BINS = 2**20
@@ -60,7 +60,7 @@ def main(
     sims: int | None = typer.Option(None, help="only the first n sims (sorted ids), for checks"),
     stride: int = typer.Option(0, help="statistics of the change over this many stored frames (data.frame_stride)"),
 ) -> None:
-    """Write the stats JSON in the shape wanflow.data.frames.load_field_stats reads."""
+    """Write the stats JSON in the shape wanflow.data.reader.load_field_stats reads."""
     if dataset not in SPECS:
         raise typer.BadParameter(f"unknown dataset {dataset!r}, expected one of {list(SPECS)}")
     ids = sim_ids(h5)[:sims]

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import torch
 
-from wanflow.data.frames import load_field_stats
+from wanflow.data.reader import load_field_stats
 from wanflow.distributed import all_sum
 from wanflow.metrics import first_differences, hessian, mlw, seminorm, ssim, vrmse
 

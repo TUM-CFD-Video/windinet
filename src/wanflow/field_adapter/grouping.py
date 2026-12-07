@@ -17,7 +17,7 @@ import torch
 import yaml
 from torch import nn
 
-from wanflow.data.frames import load_field_stats
+from wanflow.data.reader import load_field_stats
 from wanflow.data.specs import SPECS, Spec
 
 from .bijections import FieldAdapter, PreNorm

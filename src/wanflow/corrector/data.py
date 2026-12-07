@@ -8,7 +8,8 @@ from pathlib import Path
 import torch
 from torch.utils.data import Dataset
 
-from wanflow.data.frames import SYMMETRIES, FrameSampler, symmetry
+from wanflow.data.augment import SYMMETRIES, symmetry
+from wanflow.data.dataset import FrameDataset
 from wanflow.data.specs import EULERMQ
 
 
@@ -20,7 +21,7 @@ class RolloutFields(Dataset):
         held = [{p.stem for p in d.glob("*.pt")} for d in dirs]
         self.folders = {sid: [d for d, h in zip(dirs, held, strict=True) if sid in h] for sid in ids}
         self.ids = [sid for sid in ids if self.folders[sid]]
-        self.sims = FrameSampler(h5, self.ids, None, stride=stride, spec=EULERMQ)
+        self.sims = FrameDataset(h5, self.ids, None, stride=stride, spec=EULERMQ)
         self.stride, self.augment = stride, augment
         self.frames = len(self.load(0)) if self.ids else 0  # from the rollout file: the h5 stays closed before the fork
 

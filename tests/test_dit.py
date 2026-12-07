@@ -304,20 +304,21 @@ def test_gamma_modulation_starts_as_the_pretrained_model():
 def test_frame_sampler_stride_keeps_4k_plus_1_frames(tmp_path):
     import h5py
 
-    from wanflow.data.frames import FrameSampler, symmetry
+    from wanflow.data.augment import symmetry
+    from wanflow.data.dataset import FrameDataset
 
     with h5py.File(tmp_path / "t.h5", "w") as f:
         for name in EULERMQ.fields:
             f.create_dataset(f"0000_gamma1.3/{name}", data=torch.arange(11.0)[:, None, None, None].expand(11, 1, 2, 2))
-    whole = FrameSampler(tmp_path / "t.h5", ["0000_gamma1.3"], None, 0, spec=EULERMQ)[0][0]
-    strided = FrameSampler(tmp_path / "t.h5", ["0000_gamma1.3"], None, 0, stride=2, spec=EULERMQ)[0][0]
+    whole = FrameDataset(tmp_path / "t.h5", ["0000_gamma1.3"], None, 0, spec=EULERMQ)[0][0]
+    strided = FrameDataset(tmp_path / "t.h5", ["0000_gamma1.3"], None, 0, stride=2, spec=EULERMQ)[0][0]
     assert whole[:, 0, 0, 0].tolist() == list(range(9))  # 11 frames trimmed to 9 = 4 * 2 + 1
     assert strided[:, 0, 0, 0].tolist() == [0, 2, 4, 6, 8]  # 6 strided frames trimmed to 5
-    clip = FrameSampler(tmp_path / "t.h5", ["0000_gamma1.3"], 3, 0, consecutive=True, stride=2, spec=EULERMQ)[0][0]
+    clip = FrameDataset(tmp_path / "t.h5", ["0000_gamma1.3"], 3, 0, consecutive=True, stride=2, spec=EULERMQ)[0][0]
     clip = clip[:, 0, 0, 0]
     assert clip[1] - clip[0] == 2 and clip[2] - clip[1] == 2 and clip[-1] <= 10
-    plain = FrameSampler(tmp_path / "t.h5", ["0000_gamma1.3"], None, 0, spec=EULERMQ)[0][0]
-    augmented = FrameSampler(tmp_path / "t.h5", ["0000_gamma1.3"], None, 0, augment=range(8), spec=EULERMQ)[0][0]
+    plain = FrameDataset(tmp_path / "t.h5", ["0000_gamma1.3"], None, 0, spec=EULERMQ)[0][0]
+    augmented = FrameDataset(tmp_path / "t.h5", ["0000_gamma1.3"], None, 0, augment=range(8), spec=EULERMQ)[0][0]
     assert any(torch.equal(augmented, symmetry(plain, k, EULERMQ)) for k in range(8))
 
 
@@ -435,7 +436,7 @@ def test_amse_does_not_reward_damping_an_unknown_scale():
 def test_with_latents_pairs_each_sims_frames_with_its_rollout(tmp_path):
     import h5py
 
-    from wanflow.data.frames import FrameSampler
+    from wanflow.data.dataset import FrameDataset
     from wanflow.dit.latents import WithLatents
 
     ids = ["0000_gamma1.3", "0001_gamma1.4"]
@@ -449,7 +450,7 @@ def test_with_latents_pairs_each_sims_frames_with_its_rollout(tmp_path):
             {"latents": torch.full((2, 16, 3, 1, 1), float(j)), "gamma": 1.3}, tmp_path / "r" / "test" / f"{sid}.pt"
         )
     data = WithLatents(
-        FrameSampler(tmp_path / "t.h5", ids[::-1], None, 0, stride=2, spec=EULERMQ), tmp_path / "r", "test"
+        FrameDataset(tmp_path / "t.h5", ids[::-1], None, 0, stride=2, spec=EULERMQ), tmp_path / "r", "test"
     )
     frames, z = data[0]
     assert frames.shape[0] == 5 and z.shape == (2, 16, 3, 1, 1)

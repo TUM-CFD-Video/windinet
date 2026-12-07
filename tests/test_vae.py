@@ -13,8 +13,11 @@ from conftest import load_script
 from torch.utils.data import DataLoader
 
 from wanflow.corrector.config import CorrectorStageConfig
-from wanflow.data.frames import SYMMETRIES, FrameSampler, load_field_stats, symmetry, val_split
+from wanflow.data.augment import SYMMETRIES, symmetry
+from wanflow.data.dataset import FrameDataset
+from wanflow.data.reader import load_field_stats
 from wanflow.data.specs import EULERMQ, SRBA_OOOO
+from wanflow.data.splits import val_split
 from wanflow.dit.config import DitStageConfig
 from wanflow.experiment.config import load_config
 from wanflow.experiment.log import log_metrics
@@ -200,7 +203,7 @@ def test_physics_metrics_known_answers():
 
 def _uniform_start(tmp_path):
     """An srba-like sim of 9 frames, exactly uniform up to frame 4, written as the dataset stores it; its
-    FrameSampler (whole trajectories) and a prediction with 1e-3 noise."""
+    FrameDataset (whole trajectories) and a prediction with 1e-3 noise."""
     gen = torch.Generator().manual_seed(0)
     x = torch.ones(9, 4, 16, 16, dtype=torch.float64)
     x[4:] += torch.randn(5, 4, 16, 16, generator=gen, dtype=torch.float64)
@@ -209,7 +212,7 @@ def _uniform_start(tmp_path):
         for i, n in enumerate(SRBA_OOOO.fields):
             v = x[:, i : i + 1].numpy()
             f.create_dataset(f"{sid}/{n.removeprefix('log_')}", data=np.exp(v) if n.startswith("log_") else v)
-    sims = FrameSampler(tmp_path / "s.h5", [sid], None, 0, spec=SRBA_OOOO)
+    sims = FrameDataset(tmp_path / "s.h5", [sid], None, 0, spec=SRBA_OOOO)
     x = sims[0][0]
     return sims, x, x + 1e-3 * torch.randn(x.shape, generator=gen)
 
@@ -273,7 +276,7 @@ def test_eulermq_scores_unchanged(make_h5, tmp_path):
     stats = load_field_stats("results/field_adapter/00_stats/eulermq_256_train_stats.json")
     adapter = GroupedAdapter([list(g) for g in EULERMQ.groups], stats, EULERMQ)
     ids = [f"{i:04d}_gamma{g}" for i, g in enumerate((1.13, 1.4, 1.76, 1.4))]
-    sims = FrameSampler(make_h5(tmp_path / "e.h5", EULERMQ, ids, size=16), ids, None, 0, spec=EULERMQ)
+    sims = FrameDataset(make_h5(tmp_path / "e.h5", EULERMQ, ids, size=16), ids, None, 0, spec=EULERMQ)
     metrics, *_ = evaluate(adapter, DataLoader(sims, 1), [], None, spec=EULERMQ)
     x = adapter.select(sims[0][0])
     x_hat = x + 0.1 * torch.randn(x.shape, generator=torch.Generator().manual_seed(0))
@@ -665,7 +668,7 @@ def test_stacked_evaluation_scores_the_kept_frames_as_the_plain_one(make_h5, tmp
     a = GroupedAdapter([["density", "momentum_x", "momentum_y"]], STATS, EULERMQ)
     ids = ["0000_gamma1.4"]
     h5 = make_h5(tmp_path / "e.h5", EULERMQ, ids, size=16)
-    sims = [FrameSampler(h5, ids, None, 0, stride=2, spec=EULERMQ, dense=d) for d in (False, True)]
+    sims = [FrameDataset(h5, ids, None, 0, stride=2, spec=EULERMQ, dense=d) for d in (False, True)]
     a.init_from_data(a.select(sims[0][0][0]))
     (m, *_), (ms, *_) = (
         evaluate(a, DataLoader(s), [v], None, 2, spec=EULERMQ) for s, v in zip(sims, (plain, stacked), strict=True)

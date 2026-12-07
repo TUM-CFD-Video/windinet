@@ -6,19 +6,11 @@ import pytest
 import torch
 from pydantic import BaseModel, ValidationError
 
-from wanflow.data.frames import (
-    ALIGN,
-    SYMMETRIES,
-    FrameSampler,
-    crop,
-    orientations,
-    sim_ids,
-    splits,
-    symmetry,
-    turn_vector,
-    val_split,
-)
+from wanflow.data.augment import ALIGN, SYMMETRIES, crop, orientations, symmetry, turn_vector
+from wanflow.data.dataset import FrameDataset
+from wanflow.data.reader import sim_ids
 from wanflow.data.specs import EULERMQ, SPECS, SRBA_OOOO, Dataset
+from wanflow.data.splits import splits, val_split
 
 SRBA_ID = "005_Mas1.30_sb1_Ax0.0129_Ay0.0081_Ar0.0035_BxNaN_ByNaN_BrNaN"
 
@@ -55,7 +47,7 @@ def test_scalars_parse_both_id_formats():
 def test_frame_sampler_reads_log_density_and_returns_scalars(srba_files):
     train, _ = srba_files
     sid = sim_ids(train)[0]
-    sampler = FrameSampler(train, [sid], None, 0, spec=SRBA_OOOO)
+    sampler = FrameDataset(train, [sid], None, 0, spec=SRBA_OOOO)
     fields, scalars = sampler[0]
     with h5py.File(train, "r", locking=False) as f:  # as the open sampler, else HDF5 refuses
         density, pressure = f[sid]["density"][:, 0], f[sid]["pressure"][:, 0]
@@ -65,7 +57,7 @@ def test_frame_sampler_reads_log_density_and_returns_scalars(srba_files):
     assert scalars.dtype == torch.float32 and scalars.tolist() == [pytest.approx(1.3), 1.0]
     assert orientations(SRBA_OOOO) == list(range(SYMMETRIES)) and orientations(SRBA_OOOO, "flow") == [0, 2]
     for _ in range(4):  # flow: unchanged or flipped along H (y), never along the shock
-        augmented = FrameSampler(train, [sid], None, 0, augment=[0, 2], spec=SRBA_OOOO)[0][0]
+        augmented = FrameDataset(train, [sid], None, 0, augment=[0, 2], spec=SRBA_OOOO)[0][0]
         assert any(torch.equal(augmented, symmetry(fields, k, SRBA_OOOO)) for k in (0, 2))
 
 
@@ -149,6 +141,6 @@ def test_dense_sampler_holds_the_strided_frames_and_those_between(srba_files):
     sid = sim_ids(train)[0]
     for k, consecutive in ((None, False), (3, True)):
         strided, dense = (
-            FrameSampler(train, [sid], k, 0, consecutive, 2, spec=SRBA_OOOO, dense=d)[0][0] for d in (False, True)
+            FrameDataset(train, [sid], k, 0, consecutive, 2, spec=SRBA_OOOO, dense=d)[0][0] for d in (False, True)
         )
         assert len(dense) == 2 * len(strided) - 1 and torch.equal(dense[::2], strided)

@@ -10,7 +10,7 @@ import torch
 import yaml
 from torch.utils.data import Dataset
 
-from wanflow.data.frames import SYMMETRIES, turn, turn_vector
+from wanflow.data.augment import SYMMETRIES, turn, turn_vector
 from wanflow.data.specs import Spec
 
 
@@ -49,7 +49,7 @@ class LatentDataset(Dataset):
 
 
 class WithLatents(Dataset):
-    """The items (frames, scalars) of a FrameSampler as (frames, latents): each sim's latents from <dir>/<split>/<sim
+    """The items (frames, scalars) of a FrameDataset as (frames, latents): each sim's latents from <dir>/<split>/<sim
     id>.pt (DiT rollouts for the VAE stage) in place of its condition."""
 
     def __init__(self, frames: Dataset, dir: str | Path, split: str):
@@ -89,7 +89,7 @@ def check_encoding(dir: str | Path, change_stats: str | None) -> None:
 
 
 def latent_id(sid: str, k: int = 0, start: int = 0) -> str:
-    """File stem of a simulation's latents: the sim id as recorded, _s<k> under data.frames.symmetry k, _t<start>
+    """File stem of a simulation's latents: the sim id as recorded, _s<k> under data.augment.symmetry k, _t<start>
     for the clip from that frame on."""
     return sid + (f"_s{k}" if k else "") + (f"_t{start}" if start else "")
 

@@ -34,7 +34,7 @@ class Spec:
     """One dataset. A field log_<f> is read as ln of the stored f."""
 
     name: str
-    fields: tuple[str, ...]  # FrameSampler's channel order
+    fields: tuple[str, ...]  # FrameDataset's channel order
     vector: tuple[str, str] | None  # vector components along H (rows) and W (columns)
     direction: tuple[float, float] | None  # (H, W) unit vector of the flow, a DiT condition turned by `symmetry`
     groups: tuple[tuple[str, ...], ...]  # default adapter images

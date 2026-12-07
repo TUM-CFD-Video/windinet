@@ -62,7 +62,7 @@ def save_strip(video: torch.Tensor, path: Path, reference: torch.Tensor | None =
 
 def _shown(data: DataConfig, fields: list[str]) -> list[dict]:
     """The train-set statistics per field as src/wanflow/video.py takes them, with the dataset's display bounds."""
-    from wanflow.data.frames import load_field_stats
+    from wanflow.data.reader import load_field_stats
 
     stats, spec = load_field_stats(data.stats_json), data.spec
     widths, shown = spec.display.widths, []
@@ -78,7 +78,7 @@ def _shown(data: DataConfig, fields: list[str]) -> list[dict]:
 
 def _display(data: DataConfig, fields: list[str], *videos: torch.Tensor) -> tuple[list[str], list[dict], list]:
     """Names, `_shown` statistics and videos as shown: a log_<f> as f when the stats hold f; metrics stay on ln f."""
-    from wanflow.data.frames import load_field_stats
+    from wanflow.data.reader import load_field_stats
 
     stats = load_field_stats(data.stats_json)
     names = [n.removeprefix("log_") if n.removeprefix("log_") in stats else n for n in fields]

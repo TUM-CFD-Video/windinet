@@ -34,7 +34,7 @@ import typer
 import yaml
 from torch.utils.data import DataLoader, WeightedRandomSampler
 
-from wanflow.data.frames import FrameSampler, endless
+from wanflow.data.dataset import FrameDataset, endless
 from wanflow.distributed import all_mean, all_sum, rank, shard, sync, world
 from wanflow.dit import conditioning
 from wanflow.dit.compress.distill import Teacher, closeness
@@ -85,7 +85,7 @@ def eval_loaders(
     ids = shard(ids) if sharded else ids
     latents = LatentDataset(cfg.latents.dir, split, ids, cfg.latents.frames)
     d = cfg.data
-    fields = FrameSampler(h5, ids, None, 0, stride=d.frame_stride, spec=d.spec)  # whole trajectories; evaluate() cuts
+    fields = FrameDataset(h5, ids, None, 0, stride=d.frame_stride, spec=d.spec)  # whole trajectories; evaluate() cuts
     batch, workers = cfg.sampling.batch, d.num_workers
     return DataLoader(latents, batch, num_workers=workers), DataLoader(fields, batch, num_workers=workers)
 

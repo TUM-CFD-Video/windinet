@@ -6,7 +6,8 @@ import torch
 from torch.utils.data import DataLoader
 
 from wanflow.benchmark import Benchmark
-from wanflow.data.frames import FrameSampler, load_field_stats
+from wanflow.data.dataset import FrameDataset
+from wanflow.data.reader import load_field_stats
 from wanflow.data.specs import EULERMQ, SRBA_OOOO
 from wanflow.field_adapter import GroupedAdapter
 from wanflow.figures import _display, _shown, save_examples, save_panel
@@ -67,7 +68,7 @@ def srba_eval(make_h5, tmp_path):
     test = make_h5(tmp_path / "test.h5", SRBA_OOOO, ids, size=16)
     data = _data(tmp_path, "srba_oooo", SRBA_STATS, test)
     adapter = GroupedAdapter([list(g) for g in SRBA_OOOO.groups], load_field_stats(data.stats_json), SRBA_OOOO)
-    sims = FrameSampler(test, ids, None, 0, spec=SRBA_OOOO)
+    sims = FrameDataset(test, ids, None, 0, spec=SRBA_OOOO)
     adapter.init_from_data(adapter.select(sims[0][0]))
     bench = Benchmark(data.stats_json, adapter.fields, 1, "cpu", prefix="bench_vae", frames=(4, 8))
     return data, adapter, *evaluate(adapter, DataLoader(sims, 1), [], None, spec=SRBA_OOOO, bench=bench)

@@ -37,7 +37,9 @@ import yaml
 from torch.utils.data import DataLoader
 
 from wanflow.benchmark import Benchmark
-from wanflow.data.frames import FrameSampler, crop, endless, load_field_stats
+from wanflow.data.augment import crop
+from wanflow.data.dataset import FrameDataset, endless
+from wanflow.data.reader import load_field_stats
 from wanflow.distributed import all_mean, rank, shard, sync, world
 from wanflow.dit.latents import WithLatents, check_encoding
 from wanflow.experiment.config import start_run
@@ -62,11 +64,11 @@ def loader(
     d, pick = cfg.data, shard if sharded else list
     if d.latents:
         sims = pick([s for s in sims if (Path(d.latents) / split / f"{s}.pt").exists()])
-        sampler = WithLatents(FrameSampler(h5, sims, None, 0, stride=d.frame_stride, spec=d.spec), d.latents, split)
+        sampler = WithLatents(FrameDataset(h5, sims, None, 0, stride=d.frame_stride, spec=d.spec), d.latents, split)
     else:
         augment = d.symmetries if train else []
         sims = pick(sims)
-        sampler = FrameSampler(
+        sampler = FrameDataset(
             h5, sims, frames, None if train else 0, d.clip, d.frame_stride, augment, spec=d.spec, dense=d.stack_frames
         )
     batch = max(1, cfg.train.batch_sims // world) if train else 1  # max: an eval-only run never draws a batch
@@ -99,7 +101,7 @@ def probe(cfg: VaeStageConfig, train_ids: list[str], changes: bool = False) -> t
     draw; `changes`: the change between two frames data.frame_stride apart."""
     d = cfg.data
     ids = train_ids[:: max(1, len(train_ids) // 100)][:100]
-    sampler = FrameSampler(d.h5_path, ids, 2, 0, changes, d.frame_stride, d.symmetries, spec=d.spec)
+    sampler = FrameDataset(d.h5_path, ids, 2, 0, changes, d.frame_stride, d.symmetries, spec=d.spec)
     x = [sampler[i][0] for i in range(len(sampler))]
     return torch.cat([f.diff(dim=0) for f in x] if changes else x)
 
@@ -240,7 +242,7 @@ def main(
     val_loader = loader(cfg, cfg.data.h5_path, eval_ids, cfg.data.frames_per_sim, False, "val")
     test_loader = loader(cfg, test_h5, test_ids, None, False, "test")
     if crops := cfg.train.crops:  # own sampler: an h5 handle opened here would be forked into the loader workers
-        frame = min(FrameSampler(cfg.data.h5_path, train_ids[:1], 1, spec=cfg.data.spec).read(0, [0]).shape[-2:])
+        frame = min(FrameDataset(cfg.data.h5_path, train_ids[:1], 1, spec=cfg.data.spec).read(0, [0]).shape[-2:])
         if max(crops) > frame:
             raise typer.BadParameter(f"train.crops: {max(crops)} px is larger than the {frame} px frames")
     print(

@@ -22,7 +22,8 @@ import typer
 import yaml
 from torch.utils.data import DataLoader
 
-from wanflow.data.frames import FrameSampler, symmetry
+from wanflow.data.augment import symmetry
+from wanflow.data.dataset import FrameDataset
 from wanflow.distributed import rank, setup, shard, world
 from wanflow.dit.config import EncodeConfig
 from wanflow.dit.latents import condition, latent_id
@@ -73,7 +74,7 @@ def main(
     vaes = run_vaes(run, device, adapter.channels)
     sets = {k: (h5, ids[: cfg.sims]) for k, (h5, ids) in cfg.data.splits().items()}
     h5, ids = sets["train"]
-    n_frames = len(FrameSampler(h5, ids[:1], None, 0, stride=stride, spec=spec)[0][0])  # 4k + 1 per trajectory
+    n_frames = len(FrameDataset(h5, ids[:1], None, 0, stride=stride, spec=spec)[0][0])  # 4k + 1 per trajectory
     starts = list(range(0, n_frames // 2 + 1, 4)) if cfg.all_starts else [0]
     if rank == 0:
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -85,7 +86,7 @@ def main(
         (out_dir / split).mkdir(parents=True, exist_ok=True)  # every rank: rank 0 may not have made out_dir yet
         files = {sid: latent_files(out_dir, split, sid, cfg.data.symmetries, starts) for sid in shard(ids)}
         todo = [sid for sid, paths in files.items() if not all(p.exists() for p in paths)]
-        loader = DataLoader(FrameSampler(h5, todo, None, 0, stride=stride, spec=spec), num_workers=2)
+        loader = DataLoader(FrameDataset(h5, todo, None, 0, stride=stride, spec=spec), num_workers=2)
         t0 = time.time()
         for i, (sid, (frames, _)) in enumerate(zip(todo, loader, strict=True), 1):
             encode_sim(adapter, vaes, frames[0], sid, files[sid], spec, device)

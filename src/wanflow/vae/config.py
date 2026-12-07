@@ -8,7 +8,7 @@ from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from wanflow.data import frames
+from wanflow.data import augment, splits
 from wanflow.data.specs import SPECS, Dataset, Spec
 
 
@@ -73,7 +73,7 @@ class DataConfig(_Base):
     )
     augment: bool = Field(
         default=False,
-        description="training data under the dataset's symmetries (data.frames.symmetry): VAE-stage frames and clips "
+        description="training data under the dataset's symmetries (data.augment.symmetry): VAE-stage frames and clips "
         "under a random one, latent encoding stores every one, corrector: the Wan/truth pairs under one random one; "
         "evaluation never",
     )
@@ -101,8 +101,8 @@ class DataConfig(_Base):
 
     @property
     def symmetries(self) -> list[int]:
-        """The D4 elements augment draws from (data.frames.symmetry); none without augment."""
-        return frames.orientations(self.spec, self.orientations) if self.augment else []
+        """The D4 elements augment draws from (data.augment.symmetry); none without augment."""
+        return augment.orientations(self.spec, self.orientations) if self.augment else []
 
     @property
     def clip_len(self) -> int:
@@ -112,8 +112,8 @@ class DataConfig(_Base):
         return self.frames_per_sim if self.clip else 1
 
     def splits(self) -> dict[str, tuple[str, list[str]]]:
-        """{'train' | 'val' | 'test': (h5 file, sim ids)}, see data.frames.splits."""
-        return frames.splits(
+        """{'train' | 'val' | 'test': (h5 file, sim ids)}, see data.splits.splits."""
+        return splits.splits(
             self.spec, self.h5_path, self.test_h5, self.val_sims, self.split_seed, self.test_every, self.test_gamma
         )
 
@@ -216,8 +216,8 @@ class TrainConfig(_Base):
 
     @model_validator(mode="after")
     def _crops(self):
-        if bad := [s for s, w in (self.crops or {}).items() if s <= 0 or s % frames.ALIGN or w <= 0]:
-            raise ValueError(f"train.crops: sizes {bad} are not positive multiples of {frames.ALIGN} with weight > 0")
+        if bad := [s for s, w in (self.crops or {}).items() if s <= 0 or s % augment.ALIGN or w <= 0]:
+            raise ValueError(f"train.crops: sizes {bad} are not positive multiples of {augment.ALIGN} with weight > 0")
         return self
 
 
