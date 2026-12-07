@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 import torch
 import torch.nn.functional as F
 
-from wanflow.experiment.metrics import shells
 from wanflow.field_adapter import GroupedAdapter
+from wanflow.metrics import shells
 from wanflow.vae.config import LossConfig
 from wanflow.vae.roundtrip import decode, encode, kept
 

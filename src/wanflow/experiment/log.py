@@ -7,7 +7,7 @@ import re
 import torch
 
 from wanflow.data.specs import SPECS
-from wanflow.experiment.metrics import BINS
+from wanflow.metrics import BINS
 
 SYMBOLS = {f: s for spec in SPECS.values() for f, s in spec.display.symbols.items()}  # shared fields share a symbol
 

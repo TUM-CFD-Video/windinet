@@ -5,11 +5,11 @@ from __future__ import annotations
 import torch
 from torch.utils.data import DataLoader
 
+from wanflow.benchmark import Benchmark
 from wanflow.data.specs import Spec
-from wanflow.dit.benchmark import Benchmark
-from wanflow.experiment.distributed import all_sum, gather, world
-from wanflow.experiment.metrics import Aggregate, by_scalar
+from wanflow.distributed import all_sum, gather, world
 from wanflow.field_adapter import GroupedAdapter
+from wanflow.metrics import Aggregate, by_scalar
 from wanflow.vae.roundtrip import decode, encode, kept, round_trip, to_images
 
 

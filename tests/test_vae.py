@@ -18,11 +18,11 @@ from wanflow.data.specs import EULERMQ, SRBA_OOOO
 from wanflow.dit.config import DitStageConfig
 from wanflow.experiment.config import load_config
 from wanflow.experiment.log import log_metrics
-from wanflow.experiment.metrics import PHYSICS_METRICS, Aggregate, balance, extremes, front, vrmse
 from wanflow.experiment.runs import run_dataset, write_config, write_index
 from wanflow.field_adapter import FieldAdapter, GroupedAdapter, load_adapter
 from wanflow.field_adapter.bijections import PreNorm
 from wanflow.field_adapter.grouping import shared_vector_stats
+from wanflow.metrics import PHYSICS_METRICS, Aggregate, balance, extremes, front, vrmse
 from wanflow.vae.config import LossConfig, VaeStageConfig
 from wanflow.vae.evaluate import evaluate, render
 from wanflow.vae.loss import loss_terms

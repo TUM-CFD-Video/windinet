@@ -1,4 +1,4 @@
-"""Detail shares per latent cell (wanflow.dit.detail) of every simulation in an h5 file: <out>/<sim id>.pt
+"""Detail shares per latent cell (wanflow.data.detail) of every simulation in an h5 file: <out>/<sim id>.pt
 [F', h, w] float16, for train.detail_masks. Under torchrun the sims are split over ranks. euler_mq only: the
 criteria need its density, momentum and pressure."""
 
@@ -12,9 +12,9 @@ import numpy as np
 import torch
 import typer
 
+from wanflow.data.detail import detail_share
 from wanflow.data.specs import EULERMQ
-from wanflow.dit.detail import detail_share
-from wanflow.experiment.distributed import rank, shard
+from wanflow.distributed import rank, shard
 
 
 def main(

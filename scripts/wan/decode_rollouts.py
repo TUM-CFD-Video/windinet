@@ -19,8 +19,8 @@ import torch
 import typer
 import yaml
 
+from wanflow.distributed import rank, setup, shard, world
 from wanflow.dit.latents import check_encoding, encode_info
-from wanflow.experiment.distributed import rank, setup, shard, world
 from wanflow.experiment.runs import provenance
 from wanflow.field_adapter import load_adapter
 from wanflow.vae.roundtrip import decode

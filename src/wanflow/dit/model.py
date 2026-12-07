@@ -16,8 +16,8 @@ from torch import nn
 from transformers import T5TokenizerFast, UMT5EncoderModel
 
 from wanflow import REPO
-from wanflow.dit.prune import shrink
-from wanflow.dit.select import select_weights
+from wanflow.dit.compress.prune import shrink
+from wanflow.dit.compress.select import select_weights
 
 
 def encode_text(prompts: list[str], device: torch.device | str, repo: str = REPO, max_len: int = 512) -> torch.Tensor:
@@ -138,7 +138,7 @@ class WanDiT:
         self.num_latents, self.widened = num_latents, num_latents > 1
         if self.widened:
             widen_patchify(self.transformer, num_latents)
-        if pruned:  # the shapes of a pruned run (wanflow.dit.prune), its weights come from `load`
+        if pruned:  # the shapes of a pruned run (wanflow.dit.compress.prune), its weights come from `load`
             shrink(self.transformer, pruned)
         self.transformer.to(device).requires_grad_(train).eval()
         if load:

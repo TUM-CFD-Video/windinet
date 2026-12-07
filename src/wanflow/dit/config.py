@@ -260,7 +260,7 @@ class SamplingConfig(_Base):
 
 
 class PruneConfig(_Base):
-    """Structured pruning of the loaded transformer before training (src/wanflow/dit/prune.py); null = keep."""
+    """Structured pruning of the loaded transformer before training (src/wanflow/dit/compress/prune.py); null = keep."""
 
     depth: int | None = Field(default=None, ge=2, description="blocks kept, the first and the last among them")
     blocks: Literal["spread", "scan"] = Field(

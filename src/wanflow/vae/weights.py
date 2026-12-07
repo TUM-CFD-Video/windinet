@@ -1,5 +1,5 @@
-"""Weight files of a run folder. Big files (vae.pt, dit.pt, cond.pt, example_*.pt; not the mp4s) go to `weights_dir`
-behind a symlink, so the repo keeps only the small adapter.pt; `load_weights` is the inverse of `save_weights`."""
+"""VAE weight files of a run folder: adapter.pt and vae.pt or vae_<group>.pt; `load_weights` is the inverse of
+`save_weights`."""
 
 from __future__ import annotations
 
@@ -8,26 +8,8 @@ from pathlib import Path
 import torch
 import yaml
 
+from wanflow.experiment.runs import save_state
 from wanflow.field_adapter import GroupedAdapter, group_tag
-
-
-def big_file(run_dir: Path, name: str, weights_dir: str | None = None) -> Path:
-    """Where a large output of the run goes: <run_dir>/<name>, or with `weights_dir` the same path under weights_dir
-    (the results tree mirrored, so nested stages of different runs cannot collide), symlinked from the run."""
-    rel = run_dir.relative_to("results") if run_dir.parts[:1] == ("results",) else Path(run_dir.name)
-    path = Path(weights_dir) / rel / name if weights_dir else run_dir / name
-    if weights_dir:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        (run_dir / name).unlink(missing_ok=True)
-        (run_dir / name).symlink_to(path)
-    return path
-
-
-def save_state(run_dir: Path, name: str, state: dict, weights_dir: str | None = None) -> None:
-    path = big_file(run_dir, name, weights_dir)
-    tmp = path.with_suffix(".tmp.pt")  # replaced when complete: a kill mid-save keeps the previous file
-    torch.save(state, tmp)
-    tmp.replace(path)
 
 
 def vae_file(i: int, n_vaes: int) -> str:

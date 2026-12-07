@@ -1,8 +1,10 @@
 """Per-run records: what produced a run (provenance) and the index of a results stage.
 
 A run folder holds config.yaml (the resolved config: name, description, every setting; re-runnable as is),
-metrics.json (the outcome, plus the provenance block) and the figures and weights. The index README.md
-of a stage folder is generated from those files; edit a description in config.yaml, not in the index.
+metrics.json (the outcome, plus the provenance block) and the figures and weights. Big files (vae.pt, dit.pt,
+cond.pt, example_*.pt; not the mp4s) go to `weights_dir` behind a symlink, so the repo keeps only the small adapter.pt.
+The index README.md of a stage folder is generated from those files; edit a description in config.yaml, not in the
+index.
 """
 
 from __future__ import annotations
@@ -42,6 +44,27 @@ def provenance(started: float, world: int = 1) -> dict:
         "started": time.strftime("%Y-%m-%d %H:%M", time.localtime(started)),
         "seconds": round(time.time() - started),
     }
+
+
+def big_file(run_dir: Path, name: str, weights_dir: str | None = None) -> Path:
+    """Where a large output of the run goes: <run_dir>/<name>, or with `weights_dir` the same path under weights_dir
+    (the results tree mirrored, so nested stages of different runs cannot collide), symlinked from the run."""
+    rel = run_dir.relative_to("results") if run_dir.parts[:1] == ("results",) else Path(run_dir.name)
+    path = Path(weights_dir) / rel / name if weights_dir else run_dir / name
+    if weights_dir:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        (run_dir / name).unlink(missing_ok=True)
+        (run_dir / name).symlink_to(path)
+    return path
+
+
+def save_state(run_dir: Path, name: str, state: dict, weights_dir: str | None = None) -> None:
+    import torch  # imported here: the index script needs no torch
+
+    path = big_file(run_dir, name, weights_dir)
+    tmp = path.with_suffix(".tmp.pt")  # replaced when complete: a kill mid-save keeps the previous file
+    torch.save(state, tmp)
+    tmp.replace(path)
 
 
 def write_config(cfg: dict, path: Path) -> None:

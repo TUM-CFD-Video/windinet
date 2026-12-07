@@ -36,17 +36,17 @@ import typer
 import yaml
 from torch.utils.data import DataLoader
 
+from wanflow.benchmark import Benchmark
 from wanflow.data.frames import FrameSampler, crop, endless, load_field_stats
-from wanflow.dit.benchmark import Benchmark
+from wanflow.distributed import all_mean, rank, shard, sync, world
 from wanflow.dit.latents import WithLatents, check_encoding
 from wanflow.experiment.config import start_run
-from wanflow.experiment.distributed import all_mean, rank, shard, sync, world
 from wanflow.experiment.log import log_metrics, log_progress
-from wanflow.experiment.metrics import extremes
 from wanflow.experiment.optim import adamw, rel_change
 from wanflow.experiment.runs import provenance, write_index
 from wanflow.field_adapter import GroupedAdapter, group_tag
 from wanflow.figures import save_adapter_rgb, save_examples, save_panel, save_vae_curves
+from wanflow.metrics import extremes
 from wanflow.vae.config import TrainConfig, VaeStageConfig
 from wanflow.vae.evaluate import evaluate, latent_stats, render
 from wanflow.vae.loss import loss_terms

@@ -35,10 +35,12 @@ import yaml
 from torch.utils.data import DataLoader, WeightedRandomSampler
 
 from wanflow.data.frames import FrameSampler, endless
+from wanflow.distributed import all_mean, all_sum, rank, shard, sync, world
 from wanflow.dit import conditioning
+from wanflow.dit.compress.distill import Teacher, closeness
+from wanflow.dit.compress.prune import calibrate, choose, compose, importance, shrink
 from wanflow.dit.config import DitStageConfig
 from wanflow.dit.delta import change_stats, load_stats, to_delta
-from wanflow.dit.distill import Teacher, closeness
 from wanflow.dit.evaluate import evaluate, render
 from wanflow.dit.flow import clean_estimate, draw_sigmas, frame_sigmas, gated, noised, velocity_target
 from wanflow.dit.latents import (
@@ -50,18 +52,16 @@ from wanflow.dit.latents import (
     with_augmentations,
 )
 from wanflow.dit.model import WanDiT, autocast
-from wanflow.dit.prune import calibrate, choose, compose, importance, shrink
 from wanflow.dit.rollout import noise_seeds, rollout
 from wanflow.experiment.config import start_run
-from wanflow.experiment.distributed import all_mean, all_sum, rank, shard, sync, world
 from wanflow.experiment.log import log_metrics, log_progress
-from wanflow.experiment.metrics import extremes
 from wanflow.experiment.optim import EMA, adamw
-from wanflow.experiment.runs import provenance, write_index
+from wanflow.experiment.runs import provenance, save_state, write_index
 from wanflow.field_adapter import load_adapter
 from wanflow.figures import save_dit_curves, save_examples
+from wanflow.metrics import extremes
 from wanflow.vae.loss import pixel_loss
-from wanflow.vae.weights import run_vaes, save_state
+from wanflow.vae.weights import run_vaes
 
 
 def train_loader(cfg: DitStageConfig, ids: list[str]) -> DataLoader:

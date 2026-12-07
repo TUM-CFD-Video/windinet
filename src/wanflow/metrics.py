@@ -11,7 +11,7 @@ import torch
 import torch.nn.functional as F
 
 from wanflow.data.specs import Spec
-from wanflow.experiment.distributed import all_sum, gather
+from wanflow.distributed import all_sum, gather
 
 
 def vrmse(x_hat: torch.Tensor, x: torch.Tensor, var: torch.Tensor | None = None, eps: float = 1e-8) -> torch.Tensor:

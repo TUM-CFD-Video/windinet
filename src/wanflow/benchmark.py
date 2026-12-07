@@ -8,8 +8,8 @@ from __future__ import annotations
 import torch
 
 from wanflow.data.frames import load_field_stats
-from wanflow.experiment.distributed import all_sum
-from wanflow.experiment.metrics import first_differences, hessian, mlw, seminorm, ssim, vrmse
+from wanflow.distributed import all_sum
+from wanflow.metrics import first_differences, hessian, mlw, seminorm, ssim, vrmse
 
 FRAMES = range(10, 101, 10)  # Harish's frames (2026-10-26); before: 40, 50, ..., 100
 SHARED = (20, 40, 60, 80)  # the FRAMES that our stride-2 rollouts and LoLA's stride-4 ones both reach

@@ -8,13 +8,13 @@ import torch
 from torch import nn
 from torch.utils.data import DataLoader
 
-from wanflow.dit.benchmark import SHARED, Benchmark
+from wanflow.benchmark import SHARED, Benchmark
+from wanflow.distributed import all_sum, gather
 from wanflow.dit.config import DitStageConfig
 from wanflow.dit.model import WanDiT
 from wanflow.dit.rollout import noise_seeds, rollout
-from wanflow.experiment.distributed import all_sum, gather
-from wanflow.experiment.metrics import FIELD_METRICS, Aggregate, by_scalar, ensemble_scores, well_windows
 from wanflow.field_adapter import GroupedAdapter
+from wanflow.metrics import FIELD_METRICS, Aggregate, by_scalar, ensemble_scores, well_windows
 from wanflow.vae.roundtrip import decode
 
 

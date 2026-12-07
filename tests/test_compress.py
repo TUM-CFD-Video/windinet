@@ -1,8 +1,8 @@
 import torch
 
+from wanflow.dit.compress.distill import feature_loss, matching_blocks
+from wanflow.dit.compress.prune import Gap, calibrate, choose, compose, importance, shrink
 from wanflow.dit.config import PruneConfig
-from wanflow.dit.distill import feature_loss, matching_blocks
-from wanflow.dit.prune import Gap, calibrate, choose, compose, importance, shrink
 
 
 def tiny(layers: int = 4):

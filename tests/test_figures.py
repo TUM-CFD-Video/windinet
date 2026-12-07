@@ -5,9 +5,9 @@ import pytest
 import torch
 from torch.utils.data import DataLoader
 
+from wanflow.benchmark import Benchmark
 from wanflow.data.frames import FrameSampler, load_field_stats
 from wanflow.data.specs import EULERMQ, SRBA_OOOO
-from wanflow.dit.benchmark import Benchmark
 from wanflow.field_adapter import GroupedAdapter
 from wanflow.figures import _display, _shown, save_examples, save_panel
 from wanflow.vae.config import DataConfig

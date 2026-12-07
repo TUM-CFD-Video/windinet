@@ -10,7 +10,7 @@ import torch
 import typer
 import yaml
 
-from wanflow.experiment.distributed import rank, setup, world
+from wanflow.distributed import rank, setup, world
 from wanflow.experiment.runs import write_config
 
 

@@ -99,7 +99,7 @@ def save_examples(
     """<kind>_<label>.mp4 (src/wanflow/video.py: truth, prediction, |error| per field on train-stat scales) and
     example_<label>.pt of the examples {label: (sim id, truth, pred)}, [F, C, H, W] physical fields; a float label is
     the first scalar of the dataset (gamma<g>, mach<m>), a str one is used as it is (worst, best)."""
-    from wanflow.vae.weights import big_file
+    from wanflow.experiment.runs import big_file
     from wanflow.video import write_video
 
     spec, d = data.spec, data.spec.display

@@ -7,7 +7,7 @@ from torch.utils.data import DataLoader
 
 from wanflow.corrector.model import Corrector, rollout
 from wanflow.data.specs import EULERMQ
-from wanflow.experiment.metrics import Aggregate
+from wanflow.metrics import Aggregate
 
 
 @torch.no_grad()
