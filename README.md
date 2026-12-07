@@ -18,10 +18,10 @@ python scripts/wan/train_vae.py configs/wan/srba_oooo/vae.yaml --name <run> --de
 ## Layout
 
 ```
-windinet/field_adapter/   fields to RGB images and back
-windinet/wan/             vae/, dit/, corrector/: one subpackage per stage; shared figures and weight files
-windinet/data/            dataset specs, splits, frame samplers
-windinet/experiment/      configs, provenance, run index, lr schedule, metrics
+src/wanflow/field_adapter/   fields to RGB images and back
+src/wanflow/wan/             vae/, dit/, corrector/: one subpackage per stage; shared figures and weight files
+src/wanflow/data/            dataset specs, splits, frame samplers
+src/wanflow/experiment/      configs, provenance, run index, lr schedule, metrics
 scripts/wan/              one script per stage
 configs/wan/              YAML per stage and dataset
 jobs/lc, jobs/lumi/lc, jobs/jupiter/lc   run lists and Slurm launchers

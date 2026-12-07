@@ -1,6 +1,6 @@
 # Standardized CFD Rollout Video Specification
 
-★ = changed against the first version. Reference implementation: `windinet/video.py` (its ★ comments mark the same changes).
+★ = changed against the first version. Reference implementation: `src/wanflow/video.py` (its ★ comments mark the same changes).
 
 **★ Changes and why**
 
@@ -130,21 +130,21 @@ minimum, upper bound = 99.9th percentile, signed fields symmetric $\pm\max(|Q_{0
 centred at the lower bound with width 0.5σ, velocity y width 1σ, velocity x linear (a large width); y axis up; time
 in µs. Density is shown as ρ with the pressure rule (asinh centred at the lower bound, width 0.5σ, statistics of ρ):
 the models work on ln ρ and the metrics stay on ln ρ, only the figures and videos exponentiate
-(`windinet/wan/figures.py`, widths in `windinet/data/specs.py`). Why: heavy tails and three Mach regimes; with mean ± 2σ up to 33 % of a pressure frame is out
+(`src/wanflow/wan/figures.py`, widths in `src/wanflow/data/specs.py`). Why: heavy tails and three Mach regimes; with mean ± 2σ up to 33 % of a pressure frame is out
 of range, with min..p99.9 at most 2.3 % (measured on 9 training sims, 3 Mach × 1/3/5 bubbles, × 5 frames in a scratch
 analysis of 2026-11-13 that is not in the repo). Original text: [docs/references/harish_video_spec.md](references/harish_video_spec.md).
 
 ## Usage
 
 ```bash
-python -m windinet.video rollout.npz stats.json out/model_0456 --title "model, trajectory 0456"
-python -m windinet.video rollout.npz stats.json out/model_0456 --frame 40       # one png
-python -m windinet.video rollout.npz stats.json out/model_0456 --per-channel   # a video per channel
-python -m windinet.video rollout.npz stats.json out/model_0456 --json          # plus per-frame RMSE and fractions
-python -m windinet.video rollout.npz stats.json out/model_0456 --signed-error  # signed instead of absolute error
+python -m wanflow.video rollout.npz stats.json out/model_0456 --title "model, trajectory 0456"
+python -m wanflow.video rollout.npz stats.json out/model_0456 --frame 40       # one png
+python -m wanflow.video rollout.npz stats.json out/model_0456 --per-channel   # a video per channel
+python -m wanflow.video rollout.npz stats.json out/model_0456 --json          # plus per-frame RMSE and fractions
+python -m wanflow.video rollout.npz stats.json out/model_0456 --signed-error  # signed instead of absolute error
 ```
 
 `rollout.npz`: `gt`, `pred` [T, C, H, W] in physical units, `times` [T], `channels` [C]. `stats.json`:
 `{channel: {mean, std, min, max, p0_5, p99_5, unit, signed}}` (`signed: true` for momentum). `out` is the path
-without extension. Needs numpy, matplotlib and imageio-ffmpeg. From Python (`from windinet.video import write_video, write_frame`): `write_video(...)` for a video (returns
+without extension. Needs numpy, matplotlib and imageio-ffmpeg. From Python (`from wanflow.video import write_video, write_frame`): `write_video(...)` for a video (returns
 the per-frame numbers), `write_frame(...)` for one png.

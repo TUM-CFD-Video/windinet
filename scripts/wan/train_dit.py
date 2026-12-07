@@ -34,21 +34,21 @@ import typer
 import yaml
 from torch.utils.data import DataLoader, WeightedRandomSampler
 
-from windinet.data.frames import FrameSampler, endless
-from windinet.experiment.config import start_run
-from windinet.experiment.distributed import all_mean, all_sum, rank, shard, sync, world
-from windinet.experiment.log import log_metrics, log_progress
-from windinet.experiment.metrics import extremes
-from windinet.experiment.optim import EMA, adamw
-from windinet.experiment.runs import provenance, write_index
-from windinet.field_adapter import load_adapter
-from windinet.wan.dit import conditioning
-from windinet.wan.dit.config import DitStageConfig
-from windinet.wan.dit.delta import change_stats, load_stats, to_delta
-from windinet.wan.dit.distill import Teacher, closeness
-from windinet.wan.dit.evaluate import evaluate, render
-from windinet.wan.dit.flow import clean_estimate, draw_sigmas, frame_sigmas, gated, noised, velocity_target
-from windinet.wan.dit.latents import (
+from wanflow.data.frames import FrameSampler, endless
+from wanflow.experiment.config import start_run
+from wanflow.experiment.distributed import all_mean, all_sum, rank, shard, sync, world
+from wanflow.experiment.log import log_metrics, log_progress
+from wanflow.experiment.metrics import extremes
+from wanflow.experiment.optim import EMA, adamw
+from wanflow.experiment.runs import provenance, write_index
+from wanflow.field_adapter import load_adapter
+from wanflow.wan.dit import conditioning
+from wanflow.wan.dit.config import DitStageConfig
+from wanflow.wan.dit.delta import change_stats, load_stats, to_delta
+from wanflow.wan.dit.distill import Teacher, closeness
+from wanflow.wan.dit.evaluate import evaluate, render
+from wanflow.wan.dit.flow import clean_estimate, draw_sigmas, frame_sigmas, gated, noised, velocity_target
+from wanflow.wan.dit.latents import (
     LatentDataset,
     check_encoding,
     condition,
@@ -56,12 +56,12 @@ from windinet.wan.dit.latents import (
     parse_latent_id,
     with_augmentations,
 )
-from windinet.wan.dit.model import WanDiT, autocast
-from windinet.wan.dit.prune import calibrate, choose, compose, importance, shrink
-from windinet.wan.dit.rollout import noise_seeds, rollout
-from windinet.wan.figures import save_dit_curves, save_examples
-from windinet.wan.vae.loss import pixel_loss
-from windinet.wan.weights import run_vaes, save_state
+from wanflow.wan.dit.model import WanDiT, autocast
+from wanflow.wan.dit.prune import calibrate, choose, compose, importance, shrink
+from wanflow.wan.dit.rollout import noise_seeds, rollout
+from wanflow.wan.figures import save_dit_curves, save_examples
+from wanflow.wan.vae.loss import pixel_loss
+from wanflow.wan.weights import run_vaes, save_state
 
 
 def train_loader(cfg: DitStageConfig, ids: list[str]) -> DataLoader:

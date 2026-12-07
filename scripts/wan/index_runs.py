@@ -9,7 +9,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from windinet.experiment.runs import write_index
+from wanflow.experiment.runs import write_index
 
 if __name__ == "__main__":
     stages = [Path(p) for p in sys.argv[1:]] or sorted(p.parent for p in Path("results").rglob("README.md"))

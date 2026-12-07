@@ -36,21 +36,21 @@ import typer
 import yaml
 from torch.utils.data import DataLoader
 
-from windinet.data.frames import FrameSampler, crop, endless, load_field_stats
-from windinet.experiment.config import start_run
-from windinet.experiment.distributed import all_mean, rank, shard, sync, world
-from windinet.experiment.log import log_metrics, log_progress
-from windinet.experiment.metrics import extremes
-from windinet.experiment.optim import adamw, rel_change
-from windinet.experiment.runs import provenance, write_index
-from windinet.field_adapter import GroupedAdapter, group_tag
-from windinet.wan.dit.benchmark import Benchmark
-from windinet.wan.dit.latents import WithLatents, check_encoding
-from windinet.wan.figures import save_adapter_rgb, save_examples, save_panel, save_vae_curves
-from windinet.wan.vae.config import TrainConfig, VaeStageConfig
-from windinet.wan.vae.evaluate import evaluate, latent_stats, render
-from windinet.wan.vae.loss import loss_terms
-from windinet.wan.weights import load_weights, save_weights, vae_file, vae_shape
+from wanflow.data.frames import FrameSampler, crop, endless, load_field_stats
+from wanflow.experiment.config import start_run
+from wanflow.experiment.distributed import all_mean, rank, shard, sync, world
+from wanflow.experiment.log import log_metrics, log_progress
+from wanflow.experiment.metrics import extremes
+from wanflow.experiment.optim import adamw, rel_change
+from wanflow.experiment.runs import provenance, write_index
+from wanflow.field_adapter import GroupedAdapter, group_tag
+from wanflow.wan.dit.benchmark import Benchmark
+from wanflow.wan.dit.latents import WithLatents, check_encoding
+from wanflow.wan.figures import save_adapter_rgb, save_examples, save_panel, save_vae_curves
+from wanflow.wan.vae.config import TrainConfig, VaeStageConfig
+from wanflow.wan.vae.evaluate import evaluate, latent_stats, render
+from wanflow.wan.vae.loss import loss_terms
+from wanflow.wan.weights import load_weights, save_weights, vae_file, vae_shape
 
 
 def loader(
@@ -115,7 +115,7 @@ def build(cfg: VaeStageConfig, train_ids: list[str], device: torch.device) -> tu
     adapter.requires_grad_(cfg.train.adapter_lr > 0)  # fixed adapter: no gradient through the encoder for it
     vaes = []
     if cfg.vae == "wan":
-        from windinet.wan.vae.model import WanVAE  # diffusers only when a VAE is used
+        from wanflow.wan.vae.model import WanVAE  # diffusers only when a VAE is used
 
         n_vaes = len(cfg.adapter.groups) if cfg.train.vae_per_group else 1
         t = cfg.train
@@ -142,7 +142,7 @@ def build(cfg: VaeStageConfig, train_ids: list[str], device: torch.device) -> tu
 def start_copies(vaes: list, device: torch.device, **kw) -> list:
     """Frozen copies of the VAEs as the run starts, built with the WanVAE arguments `kw`: the reference of the latent
     drift."""
-    from windinet.wan.vae.model import WanVAE
+    from wanflow.wan.vae.model import WanVAE
 
     copies = [WanVAE(device, **kw) for _ in vaes]
     for c, v in zip(copies, vaes, strict=True):

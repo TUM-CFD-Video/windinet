@@ -1,4 +1,4 @@
-from windinet.experiment.log import log_metrics, num
+from wanflow.experiment.log import log_metrics, num
 
 
 def test_num():

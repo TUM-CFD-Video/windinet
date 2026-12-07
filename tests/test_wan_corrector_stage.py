@@ -2,10 +2,10 @@ import pytest
 import torch
 from torch import nn
 
-from windinet.data.specs import EULERMQ
-from windinet.wan.corrector.config import CorrectorModelConfig
-from windinet.wan.corrector.data import Windows
-from windinet.wan.corrector.model import Corrector, rollout, teacher_forced
+from wanflow.data.specs import EULERMQ
+from wanflow.wan.corrector.config import CorrectorModelConfig
+from wanflow.wan.corrector.data import Windows
+from wanflow.wan.corrector.model import Corrector, rollout, teacher_forced
 
 
 @pytest.mark.parametrize("history,first_frame", [(0, False), (1, False), (4, True)])

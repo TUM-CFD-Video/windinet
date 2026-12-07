@@ -129,7 +129,7 @@ Setup: Wan 2.1 T2V 1.3B on the latents of `res256/pairs/adapter_q999` at frame s
 orientations (1680 train files, 30 validation, 60 test; job 23709387, `jobs/lc/srba_dit.txt`).
 Conditioning replaces the text with one embedding per input (4 tokens each): Mach number on [1, 2.5], bubble count on
 [0, 6] and the two components of the shock direction on [-1, 1], turned with the orientation
-(`windinet/data/specs.py`, `windinet/wan/dit/conditioning.py`).
+(`src/wanflow/data/specs.py`, `src/wanflow/wan/dit/conditioning.py`).
 Two starting points: the original Wan 2.1 1.3B (`wan16k`), and the eulermq DiT
 `results/wan/eulermq/dit/res256/pairs/unrolled/unrolled2` (`eulermq16k`), whose transformer weights load while
 conditioning and AdamW start fresh.

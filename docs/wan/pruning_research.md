@@ -1,7 +1,7 @@
 # Pruning and distilling the Wan DiT: literature and plan
 
 This is the literature note written before the pruning study; the implemented study and its results are in
-[dit_pruning.md](dit_pruning.md). Model: Wan 2.1 T2V 1.3B (`windinet/wan/__init__.py`), 30 blocks, hidden 1536,
+[dit_pruning.md](dit_pruning.md). Model: Wan 2.1 T2V 1.3B (`src/wanflow/wan/__init__.py`), 30 blocks, hidden 1536,
 12 heads × 128, FFN 8960, patch (1, 2, 2) (checked against the HF config). Numbers marked *est.* are mine, the rest
 are from the cited papers.
 

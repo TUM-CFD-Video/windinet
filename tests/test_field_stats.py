@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 from conftest import load_script
 
-from windinet.data.frames import load_field_stats
-from windinet.data.specs import SPECS
+from wanflow.data.frames import load_field_stats
+from wanflow.data.specs import SPECS
 
 field_stats = load_script("field_stats")
 

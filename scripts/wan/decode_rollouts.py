@@ -19,12 +19,12 @@ import torch
 import typer
 import yaml
 
-from windinet.experiment.distributed import rank, setup, shard, world
-from windinet.experiment.runs import provenance
-from windinet.field_adapter import load_adapter
-from windinet.wan.dit.latents import check_encoding, encode_info
-from windinet.wan.vae.roundtrip import decode
-from windinet.wan.weights import run_vaes
+from wanflow.experiment.distributed import rank, setup, shard, world
+from wanflow.experiment.runs import provenance
+from wanflow.field_adapter import load_adapter
+from wanflow.wan.dit.latents import check_encoding, encode_info
+from wanflow.wan.vae.roundtrip import decode
+from wanflow.wan.weights import run_vaes
 
 
 @torch.no_grad()

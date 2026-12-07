@@ -17,16 +17,16 @@ from pathlib import Path
 import torch
 import typer
 
-from windinet.data.frames import FrameSampler
-from windinet.data.specs import SPECS
-from windinet.experiment.config import start_run
-from windinet.experiment.runs import provenance, run_dataset
-from windinet.field_adapter import load_adapter
-from windinet.wan.dit.conditioning import TextTokens
-from windinet.wan.dit.config import SampleConfig
-from windinet.wan.dit.model import WanDiT
-from windinet.wan.figures import save_strip, save_video
-from windinet.wan.vae.model import WanVAE
+from wanflow.data.frames import FrameSampler
+from wanflow.data.specs import SPECS
+from wanflow.experiment.config import start_run
+from wanflow.experiment.runs import provenance, run_dataset
+from wanflow.field_adapter import load_adapter
+from wanflow.wan.dit.conditioning import TextTokens
+from wanflow.wan.dit.config import SampleConfig
+from wanflow.wan.dit.model import WanDiT
+from wanflow.wan.figures import save_strip, save_video
+from wanflow.wan.vae.model import WanVAE
 
 
 @torch.no_grad()

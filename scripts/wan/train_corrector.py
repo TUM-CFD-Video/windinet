@@ -22,22 +22,22 @@ import typer
 import yaml
 from torch.utils.data import DataLoader
 
-from windinet.data.frames import load_field_stats
-from windinet.data.specs import EULERMQ
-from windinet.experiment.config import load_config, start_run
-from windinet.experiment.distributed import all_mean, rank, shard, sync, world
-from windinet.experiment.log import log_metrics, log_progress
-from windinet.experiment.metrics import vrmse
-from windinet.experiment.optim import EMA, adamw
-from windinet.experiment.runs import provenance, write_index
-from windinet.wan.corrector.config import CorrectorStageConfig
-from windinet.wan.corrector.data import RolloutFields, Windows
-from windinet.wan.corrector.evaluate import evaluate
-from windinet.wan.corrector.model import Corrector, rollout, teacher_forced
-from windinet.wan.dit.latents import encode_info
-from windinet.wan.figures import save_dit_curves, save_examples
-from windinet.wan.vae.config import DataConfig
-from windinet.wan.weights import save_state
+from wanflow.data.frames import load_field_stats
+from wanflow.data.specs import EULERMQ
+from wanflow.experiment.config import load_config, start_run
+from wanflow.experiment.distributed import all_mean, rank, shard, sync, world
+from wanflow.experiment.log import log_metrics, log_progress
+from wanflow.experiment.metrics import vrmse
+from wanflow.experiment.optim import EMA, adamw
+from wanflow.experiment.runs import provenance, write_index
+from wanflow.wan.corrector.config import CorrectorStageConfig
+from wanflow.wan.corrector.data import RolloutFields, Windows
+from wanflow.wan.corrector.evaluate import evaluate
+from wanflow.wan.corrector.model import Corrector, rollout, teacher_forced
+from wanflow.wan.dit.latents import encode_info
+from wanflow.wan.figures import save_dit_curves, save_examples
+from wanflow.wan.vae.config import DataConfig
+from wanflow.wan.weights import save_state
 
 
 def eval_loader(cfg: CorrectorStageConfig, split: str, h5: str, ids: list[str], batch: int) -> DataLoader:

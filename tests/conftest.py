@@ -8,7 +8,7 @@ import h5py
 import numpy as np
 import pytest
 
-from windinet.data.specs import EULERMQ, SRBA_OOOO
+from wanflow.data.specs import EULERMQ, SRBA_OOOO
 
 FRAMES, SIZE = 9, 8
 

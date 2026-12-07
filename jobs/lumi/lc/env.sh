@@ -9,5 +9,5 @@ export HF_HUB_CACHE=${WORK}/hf_cache
 export HF_HUB_OFFLINE=1 HF_HUB_DISABLE_PROGRESS_BARS=1 PYTHONUNBUFFERED=1 HDF5_USE_FILE_LOCKING=FALSE
 export MIOPEN_USER_DB_PATH=/tmp/${USER}-miopen MIOPEN_CUSTOM_CACHE_DIR=/tmp/${USER}-miopen
 export SRUN_CPUS_PER_TASK=${SLURM_CPUS_PER_TASK:-1}  # srun no longer inherits --cpus-per-task
-export PYTHONPATH=/workspace
+export PYTHONPATH=/workspace/src
 RUN=(singularity exec -B "${PWD}":/workspace -B "${SCRATCH}" --pwd /workspace "${CONTAINER}")

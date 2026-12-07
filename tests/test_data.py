@@ -6,7 +6,7 @@ import pytest
 import torch
 from pydantic import BaseModel, ValidationError
 
-from windinet.data.frames import (
+from wanflow.data.frames import (
     ALIGN,
     SYMMETRIES,
     FrameSampler,
@@ -18,7 +18,7 @@ from windinet.data.frames import (
     turn_vector,
     val_split,
 )
-from windinet.data.specs import EULERMQ, SPECS, SRBA_OOOO, Dataset
+from wanflow.data.specs import EULERMQ, SPECS, SRBA_OOOO, Dataset
 
 SRBA_ID = "005_Mas1.30_sb1_Ax0.0129_Ay0.0081_Ar0.0035_BxNaN_ByNaN_BrNaN"
 

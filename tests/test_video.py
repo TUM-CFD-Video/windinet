@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from matplotlib import pyplot as plt
 
-from windinet.video import RolloutFigure, scale
+from wanflow.video import RolloutFigure, scale
 
 DENSITY = {"mean": 1.0, "std": 0.5, "min": 0.1, "max": 5.0}
 MOMENTUM = {"mean": 0.1, "std": 0.4, "min": -3.0, "max": 3.0, "signed": True}

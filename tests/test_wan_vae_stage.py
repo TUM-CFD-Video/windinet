@@ -12,22 +12,22 @@ import yaml
 from conftest import load_script
 from torch.utils.data import DataLoader
 
-from windinet.data.frames import SYMMETRIES, FrameSampler, load_field_stats, symmetry, val_split
-from windinet.data.specs import EULERMQ, SRBA_OOOO
-from windinet.experiment.config import load_config
-from windinet.experiment.log import log_metrics
-from windinet.experiment.metrics import PHYSICS_METRICS, Aggregate, balance, extremes, front, vrmse
-from windinet.experiment.runs import run_dataset, write_config, write_index
-from windinet.field_adapter import FieldAdapter, GroupedAdapter, load_adapter
-from windinet.field_adapter.bijections import PreNorm
-from windinet.field_adapter.grouping import shared_vector_stats
-from windinet.wan.corrector.config import CorrectorStageConfig
-from windinet.wan.dit.config import DitStageConfig
-from windinet.wan.vae.config import LossConfig, VaeStageConfig
-from windinet.wan.vae.evaluate import evaluate, render
-from windinet.wan.vae.loss import loss_terms
-from windinet.wan.vae.roundtrip import round_trip
-from windinet.wan.weights import load_weights
+from wanflow.data.frames import SYMMETRIES, FrameSampler, load_field_stats, symmetry, val_split
+from wanflow.data.specs import EULERMQ, SRBA_OOOO
+from wanflow.experiment.config import load_config
+from wanflow.experiment.log import log_metrics
+from wanflow.experiment.metrics import PHYSICS_METRICS, Aggregate, balance, extremes, front, vrmse
+from wanflow.experiment.runs import run_dataset, write_config, write_index
+from wanflow.field_adapter import FieldAdapter, GroupedAdapter, load_adapter
+from wanflow.field_adapter.bijections import PreNorm
+from wanflow.field_adapter.grouping import shared_vector_stats
+from wanflow.wan.corrector.config import CorrectorStageConfig
+from wanflow.wan.dit.config import DitStageConfig
+from wanflow.wan.vae.config import LossConfig, VaeStageConfig
+from wanflow.wan.vae.evaluate import evaluate, render
+from wanflow.wan.vae.loss import loss_terms
+from wanflow.wan.vae.roundtrip import round_trip
+from wanflow.wan.weights import load_weights
 
 FIELDS = ["density", "momentum_x", "momentum_y", "pressure", "log_density", "log_pressure"]
 STATS = {k: {"mean": 0.0, "std": 1.0, "min": -3.0, "max": 3.0} for k in FIELDS}
@@ -70,7 +70,7 @@ def test_grouped_adapter_drops_fields_in_no_group():
 def test_widened_vae_starts_as_the_pretrained_one():
     from diffusers import AutoencoderKLWan
 
-    from windinet.wan.vae.model import widen_io
+    from wanflow.wan.vae.model import widen_io
 
     vae = AutoencoderKLWan(base_dim=8, num_res_blocks=1, dim_mult=[1, 1, 1, 1], z_dim=4).eval()
     x = torch.randn(1, 4, 5, 32, 32)
@@ -87,7 +87,7 @@ def test_widened_vae_starts_as_the_pretrained_one():
 def test_copy_start_of_a_fourth_channel():
     from diffusers import AutoencoderKLWan
 
-    from windinet.wan.vae.model import widen_io
+    from wanflow.wan.vae.model import widen_io
 
     torch.manual_seed(0)
     vae = AutoencoderKLWan(base_dim=8, num_res_blocks=1, dim_mult=[1, 1, 1, 1], z_dim=4).eval()
@@ -103,7 +103,7 @@ def test_copy_start_of_a_fourth_channel():
 
 
 def test_zero_start_is_the_default_and_keeps_the_pretrained_slots(tmp_path):
-    from windinet.wan.vae.model import WanVAE
+    from wanflow.wan.vae.model import WanVAE
 
     _tiny_vae(tmp_path)
     kws = ({}, {"channels": 4}, {"channels": 4, "channel_init": "zero"})
@@ -120,7 +120,7 @@ def _tiny_vae(tmp_path, train="none", latent_channels=16):
     """A randomly initialised Wan VAE of few channels on the CPU, with latents_mean 0.1 and latents_std 2."""
     from diffusers import AutoencoderKLWan
 
-    from windinet.wan.vae.model import WanVAE
+    from wanflow.wan.vae.model import WanVAE
 
     torch.manual_seed(0)
     tiny = AutoencoderKLWan(base_dim=8, num_res_blocks=1, dim_mult=[1, 1, 1, 1], z_dim=16)  # Wan's 16 latent channels
@@ -557,8 +557,8 @@ def test_index_and_log_show_the_dataset_symbols(tmp_path, capsys):
 
 
 def test_zeroed_decoder_blocks_start_as_the_plain_decoder_and_reload(tmp_path):
-    from windinet.wan.vae.model import WanVAE
-    from windinet.wan.weights import run_vaes, save_weights
+    from wanflow.wan.vae.model import WanVAE
+    from wanflow.wan.weights import run_vaes, save_weights
 
     plain = _tiny_vae(tmp_path)
     z = torch.randn(1, 16, 3, 4, 4)  # three latent frames: the chunked decode through the causal frame cache
@@ -603,7 +603,7 @@ def test_decoder_blocks_need_a_trained_decoder():
 
 
 def test_stacked_vae_keeps_the_kept_frames_and_holds_the_ones_between(tmp_path):
-    from windinet.wan.vae.model import WanVAE
+    from wanflow.wan.vae.model import WanVAE
 
     plain = _tiny_vae(tmp_path)
     stacked = WanVAE("cpu", repo=str(tmp_path), stack=4)
@@ -619,8 +619,8 @@ def test_stacked_vae_keeps_the_kept_frames_and_holds_the_ones_between(tmp_path):
 
 
 def test_unstacked_state_loads_into_a_stacked_vae(tmp_path):
-    from windinet.wan.vae.model import WanVAE
-    from windinet.wan.weights import run_vaes, vae_shape
+    from wanflow.wan.vae.model import WanVAE
+    from wanflow.wan.weights import run_vaes, vae_shape
 
     _tiny_vae(tmp_path)
     plain = WanVAE("cpu", repo=str(tmp_path), channels=4)
@@ -641,7 +641,7 @@ def test_unstacked_state_loads_into_a_stacked_vae(tmp_path):
 
 
 def test_without_the_between_term_the_extra_rows_get_no_gradient(tmp_path):
-    from windinet.wan.vae.model import WanVAE
+    from wanflow.wan.vae.model import WanVAE
 
     _tiny_vae(tmp_path)
     vae = WanVAE("cpu", repo=str(tmp_path), train="io", stack=2)
@@ -658,7 +658,7 @@ def test_without_the_between_term_the_extra_rows_get_no_gradient(tmp_path):
 
 
 def test_stacked_evaluation_scores_the_kept_frames_as_the_plain_one(make_h5, tmp_path):
-    from windinet.wan.vae.model import WanVAE
+    from wanflow.wan.vae.model import WanVAE
 
     plain = _tiny_vae(tmp_path)
     stacked = WanVAE("cpu", repo=str(tmp_path), stack=2)

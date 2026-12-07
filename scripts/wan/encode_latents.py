@@ -22,16 +22,16 @@ import typer
 import yaml
 from torch.utils.data import DataLoader
 
-from windinet.data.frames import FrameSampler, symmetry
-from windinet.experiment.config import load_config
-from windinet.experiment.distributed import rank, setup, shard, world
-from windinet.experiment.runs import provenance
-from windinet.field_adapter import load_adapter
-from windinet.wan.dit.config import EncodeConfig
-from windinet.wan.dit.latents import condition, latent_id
-from windinet.wan.vae.model import WanVAE
-from windinet.wan.vae.roundtrip import encode
-from windinet.wan.weights import run_vaes
+from wanflow.data.frames import FrameSampler, symmetry
+from wanflow.experiment.config import load_config
+from wanflow.experiment.distributed import rank, setup, shard, world
+from wanflow.experiment.runs import provenance
+from wanflow.field_adapter import load_adapter
+from wanflow.wan.dit.config import EncodeConfig
+from wanflow.wan.dit.latents import condition, latent_id
+from wanflow.wan.vae.model import WanVAE
+from wanflow.wan.vae.roundtrip import encode
+from wanflow.wan.weights import run_vaes
 
 
 def latent_files(
