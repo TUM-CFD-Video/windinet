@@ -73,7 +73,7 @@ clips, at the last update.
 ## Reproduce a test on all 500 trajectories
 
 ```bash
-torchrun --standalone --nproc_per_node=8 scripts/train/train_vae.py configs/wan/vae.yaml \
+torchrun --standalone --nproc_per_node=8 scripts/train/train_vae.py configs/vae.yaml \
     --name res256/pairs/2dec_test500 --desc "..." --set load=results/wan/eulermq/vae/res256/pairs/2dec --set train.vae_per_group=true \
     --set train.steps=0 --set train.vae_parts=none --set data.test_sims=null
 ```

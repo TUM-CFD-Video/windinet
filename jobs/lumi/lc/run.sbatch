@@ -12,7 +12,7 @@
 # Any command in the windinet container on LUMI, 30 min by default, with the whole node's memory (the partition default
 # is 64 GB). Always a full node: LUMI bills node hours,
 # not GPU hours, so a single-GPU script costs the same as eight. From the repo root:
-#   sbatch jobs/lumi/lc/run.sbatch python scripts/train/train_vae.py configs/wan/vae.yaml \
+#   sbatch jobs/lumi/lc/run.sbatch python scripts/train/train_vae.py configs/vae.yaml \
 #       --name <run> --desc "<what it tests>"
 #   sbatch --time=02:00:00 --job-name=lc_x jobs/lumi/lc/run.sbatch <command>
 #   sbatch jobs/lumi/lc/run.sbatch torchrun --standalone --nproc_per_node=8 scripts/train/train_vae.py ...   # 8 GPUs, one run

@@ -1,6 +1,6 @@
 # Wan 2.1 VAE on 2D-SRBA-OOOO
 
-Shock-bubble interaction runs at 256×256, data under `datasets/srba_oooo`, settings in `configs/wan/srba_oooo/vae.yaml`.
+Shock-bubble interaction runs at 256×256, data under `datasets/srba_oooo`, settings in `configs/srba_oooo/vae.yaml`.
 
 ## Dataset
 
@@ -69,7 +69,7 @@ u is better (0.041 vs 0.072) and v is worse (0.153 vs 0.122).
 Choice: `res256/pairs/adapter_q999` (linear pressure, quantile 0.999).
 The lowest validation mean is `adapter_q99999` (0.0741 vs 0.0751, 1.4 % lower).
 Differences within the 0.995–0.99999 band are below 2 %, and for close results the simpler setting wins.
-Quantile 0.999 is already the dataset default in `configs/wan/srba_oooo/vae.yaml`.
+Quantile 0.999 is already the dataset default in `configs/srba_oooo/vae.yaml`.
 All later stages (decoders, latents, DiT) use this adapter.
 
 ## Decoders behind the chosen adapter
@@ -77,7 +77,7 @@ All later stages (decoders, latents, DiT) use this adapter.
 Recipe: encoder frozen, adapter `res256/pairs/adapter_q999` fixed (`train.adapter_lr=0`), one decoder per image
 (`train.vae_per_group=true`), all 8 orientations.
 1000 updates of 6 sims with one 5-frame clip each, decoder lr 1e-6 with 100 warm-up steps and cosine decay to 2 %,
-gradient clipping 5, RMSE + H1 (defaults of `configs/wan/srba_oooo/vae.yaml`, commit 1925ddc, job 23709385, 3 GPUs per arm).
+gradient clipping 5, RMSE + H1 (defaults of `configs/srba_oooo/vae.yaml`, commit 1925ddc, job 23709385, 3 GPUs per arm).
 The arms differ only in the decoder start: the original Wan 2.1 VAE, or the eulermq decoders of
 `results/wan/eulermq/vae/res256/pairs/2dec_clip33` loaded by image position (`--set vae_load=...`).
 Both datasets name the vector image (x, y), but eulermq's x is the row axis and srba_oooo's x is the column axis,
@@ -134,7 +134,7 @@ Two starting points: the original Wan 2.1 1.3B (`wan16k`), and the eulermq DiT
 `results/wan/eulermq/dit/res256/pairs/unrolled/unrolled2` (`eulermq16k`), whose transformer weights load while
 conditioning and AdamW start fresh.
 Both run 16000 updates of 32 sims at lr 1e-4 (100 warm-up steps, cosine to 1e-7), gradient clipping 1, commit c13375c
-(jobs 23709994 and 23709995, `configs/wan/srba_oooo/dit.yaml`).
+(jobs 23709994 and 23709995, `configs/srba_oooo/dit.yaml`).
 Each continues as `<run>/unrolled`: 4000 updates at lr 1e-5 keeping its AdamW moments, half of each micro-batch on its
 own sampler state (unrolled 0.5), decoders `res256/pairs/2dec_clip33` (jobs 23738943 and 23738944).
 A rollout gets frame 0 alone as context (one clean latent frame) and predicts frames 2 to 96 at stride 2 in one shot;
@@ -162,7 +162,7 @@ Validation VRMSE during the unrolled stage, 2 sampling steps, decoders `2dec_cli
 
 Test results over the 60 test sims (`<run>/metrics.json`, block `final`).
 The 16k and unrolled rows are each run's own final evaluation; `bench_steps5_eta1` is a separate evaluation of the final
-weights (`configs/wan/dit_eval.yaml`: 5 steps, eta 1; job 23738942 for the 16k runs, job 23764408 for the unrolled
+weights (`configs/dit_eval.yaml`: 5 steps, eta 1; job 23738942 for the 16k runs, job 23764408 for the unrolled
 runs).
 `bench_steps5_eta1_ens16` repeats `bench_steps5_eta1` with 16 rollouts per sim (job 23791201); its row is the
 16-rollout mean (block `final`, keys `ens_*`), its rollout 0 equals `bench_steps5_eta1`, and it has no cfd_bench

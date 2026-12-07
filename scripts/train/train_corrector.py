@@ -3,7 +3,7 @@
 of train.window frames per update, the history arm burnt in to it by its own rollout), then correct every test rollout
 from the true frame 0 and score it beside Wan alone.
 
-    torchrun --standalone --nproc_per_node=8 scripts/train/train_corrector.py configs/wan/corrector.yaml \
+    torchrun --standalone --nproc_per_node=8 scripts/train/train_corrector.py configs/corrector.yaml \
         --name ar --desc "..."                                         # autoregressive: own previous frame as input
     torchrun ... --set model.history=0 --name control --desc "..."  # control: Wan's frames alone
 

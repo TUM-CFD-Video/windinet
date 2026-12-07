@@ -20,6 +20,6 @@ its own 2-step deterministic test (* = significant). Runs under `results/wan/eul
 - More deterministic steps sharpen the prediction (LDE 0.389 → 0.309) but put the detail in the wrong place:
   VRMSE rises. The unrolled training covers chains of 2–5 steps only.
 - Stochastic sampling at 5 steps, η 1 is the best single prediction and the evaluation default
-  (`configs/wan/dit_eval.yaml`).
+  (`configs/dit_eval.yaml`).
 - The 4-sample mean is lower again, but its spread is a quarter of its error (spread-skill 0.25): an
   under-dispersed ensemble.

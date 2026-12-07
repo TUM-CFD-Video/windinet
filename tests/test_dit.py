@@ -103,7 +103,7 @@ def test_old_dit_run_configs_with_gamma_range_load():
     run = "results/wan/eulermq/dit/res256/pairs/unrolled/unrolled2"
     assert "gamma_range" in load_config(Path(run) / "config.yaml", [])["cond"]
     assert DitStageConfig(**load_config(Path(run) / "config.yaml", [])).cond == CondConfig()
-    assert DitStageConfig(**load_config(Path("configs/wan/dit_eval.yaml"), [f"load={run}"])).train.steps == 0
+    assert DitStageConfig(**load_config(Path("configs/dit_eval.yaml"), [f"load={run}"])).train.steps == 0
 
 
 def test_settings_phrase_for_a_dit_run():
@@ -157,7 +157,7 @@ def test_scratch_model_has_its_sizes_starts_at_zero_and_reloads(tmp_path):
         ModelConfig(scratch={"layers": 2})
     sets = ["name=t", "description=t", "latents.dir=z", "model.scratch={}", "model.precision=bf16"]
     with pytest.raises(ValidationError):
-        DitStageConfig(**load_config(Path("configs/wan/dit.yaml"), sets))
+        DitStageConfig(**load_config(Path("configs/dit.yaml"), sets))
 
 
 def test_weight_selection_slices_whole_heads_at_matching_rotary_frequencies(monkeypatch):
@@ -474,7 +474,7 @@ def test_only_the_corrector_refuses_srba_oooo(monkeypatch, tmp_path):
     root, overrides = Path(__file__).parents[1], ["data.dataset=srba_oooo", f"results_dir={tmp_path}"]
     modules = {script: load_script(script) for script in ("train_dit", "train_corrector")}
     with pytest.raises(typer.BadParameter, match="srba_oooo"):  # before start_run: no folder blocks the name
-        modules["train_corrector"].main(root / "configs/wan/corrector.yaml", "x", "x", overrides, False)
+        modules["train_corrector"].main(root / "configs/corrector.yaml", "x", "x", overrides, False)
     assert not (tmp_path / "x").exists()
 
     def started(*args):
@@ -482,7 +482,7 @@ def test_only_the_corrector_refuses_srba_oooo(monkeypatch, tmp_path):
 
     monkeypatch.setattr(modules["train_dit"], "start_run", started)
     with pytest.raises(RuntimeError, match="started"):
-        modules["train_dit"].main(root / "configs/wan/dit.yaml", "x", "x", overrides, False)
+        modules["train_dit"].main(root / "configs/dit.yaml", "x", "x", overrides, False)
 
 
 def stand_in_evaluation(monkeypatch, module, spec, ids, truth, tmp_path, labels):
@@ -543,7 +543,7 @@ def test_train_dit_refuses_latents_of_another_encoding_and_windows_on_changes(tm
 
     def build(vae, *sets):
         sets = ["name=t", "description=t", f"latents.dir={tmp_path / 'z'}", f"vae={vae}", *sets]
-        train_dit.build(DitStageConfig(**load_config(Path("configs/wan/dit.yaml"), sets)), torch.device("cpu"))
+        train_dit.build(DitStageConfig(**load_config(Path("configs/dit.yaml"), sets)), torch.device("cpu"))
 
     with pytest.raises(ValueError, match="change_stats"):
         build(runs["state"])
@@ -560,7 +560,7 @@ def test_delta_stats_pool_every_training_copy_and_invert_exactly(tmp_path):
         z = torch.randn(2, 16, 5, 2, 2).cumsum(2) * shift + shift * torch.arange(5.0)[:, None, None]
         torch.save({"latents": z, "gamma": 1.3}, tmp_path / "train" / f"{stem}.pt")
     sets = ["name=t", "description=t", f"latents.dir={tmp_path}", "train.batch_sims=3", "data.num_workers=0"]
-    cfg = DitStageConfig(**load_config(Path("configs/wan/dit.yaml"), sets))
+    cfg = DitStageConfig(**load_config(Path("configs/dit.yaml"), sets))
     stats = change_stats(load_script("train_dit").train_loader(cfg, ["a_gamma1.3", "b_gamma1.4"]), torch.device("cpu"))
     every = torch.stack([torch.load(tmp_path / "train" / f"{s}.pt")["latents"].flatten(0, 1) for s in files])
     change = every.diff(dim=2)

@@ -12,7 +12,7 @@ Wan 2.1 (VAE and DiT) as a surrogate for compressible-flow simulations: euler_mq
 
 ```bash
 pip install -e .
-python scripts/train/train_vae.py configs/wan/srba_oooo/vae.yaml --name <run> --desc "<what it tests>"
+python scripts/train/train_vae.py configs/srba_oooo/vae.yaml --name <run> --desc "<what it tests>"
 ```
 
 ## Layout
@@ -23,7 +23,7 @@ src/wanflow/wan/             vae/, dit/, corrector/: one subpackage per stage; s
 src/wanflow/data/            dataset specs, splits, frame samplers
 src/wanflow/experiment/      configs, provenance, run index, lr schedule, metrics
 scripts/{train,data,eval}/ one script per stage, data step or evaluation
-configs/wan/              YAML per stage and dataset
+configs/                  YAML per stage, configs/<dataset>/ per dataset
 jobs/lc, jobs/lumi/lc, jobs/jupiter/lc   run lists and Slurm launchers
 results/                  run folders (config, metrics, figures, adapter weights)
 docs/                     wan/, field_adapter/, video_spec.md, references/

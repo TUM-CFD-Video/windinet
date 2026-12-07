@@ -305,20 +305,20 @@ def test_old_run_configs_load_unchanged():
 
 
 def test_stage_defaults_follow_the_dataset():
-    srba = VaeStageConfig(**load_config(Path("configs/wan/srba_oooo/vae.yaml"), NAMED))
+    srba = VaeStageConfig(**load_config(Path("configs/srba_oooo/vae.yaml"), NAMED))
     assert (
         srba.adapter.groups == [list(g) for g in SRBA_OOOO.groups] and srba.results_dir == "results/wan/srba_oooo/vae"
     )
-    assert VaeStageConfig(**load_config(Path("configs/wan/vae.yaml"), NAMED)).results_dir == "results/wan/eulermq/vae"
+    assert VaeStageConfig(**load_config(Path("configs/vae.yaml"), NAMED)).results_dir == "results/wan/eulermq/vae"
     for schema, path, stage in ((DitStageConfig, "dit", "dit"), (CorrectorStageConfig, "corrector", "dit/corrector")):
         for dataset in ("eulermq", "srba_oooo"):
-            cfg = schema(**load_config(Path(f"configs/wan/{path}.yaml"), [*NAMED, f"data.dataset={dataset}"]))
+            cfg = schema(**load_config(Path(f"configs/{path}.yaml"), [*NAMED, f"data.dataset={dataset}"]))
             assert cfg.results_dir == f"results/wan/{dataset}/{stage}"
 
 
 def test_crops_default_off_and_validated(tmp_path):
     def config(*sets):
-        return VaeStageConfig(**load_config(Path("configs/wan/srba_oooo/vae.yaml"), [*NAMED, *sets]))
+        return VaeStageConfig(**load_config(Path("configs/srba_oooo/vae.yaml"), [*NAMED, *sets]))
 
     assert config().train.crops is None
     cropped = config("train.crops={128: 0.9, 256: 0.1}")
@@ -331,7 +331,7 @@ def test_crops_default_off_and_validated(tmp_path):
     with pytest.raises(ValueError, match="data.latents"):
         config("train.crops={128: 1}", "data.latents=x")
     with pytest.raises(ValueError, match="crops"):  # the DiT stage has no crops
-        DitStageConfig(**load_config(Path("configs/wan/dit.yaml"), [*NAMED, "data.crops={128: 1}"]))
+        DitStageConfig(**load_config(Path("configs/dit.yaml"), [*NAMED, "data.crops={128: 1}"]))
 
 
 def test_adapter_fields_must_be_in_the_dataset():
@@ -510,7 +510,7 @@ def _change_json(path: Path, stride: int) -> str:
 
 def test_change_stats_need_clips_at_their_stride(tmp_path):
     def config(*sets):
-        return VaeStageConfig(**load_config(Path("configs/wan/srba_oooo/vae.yaml"), [*NAMED, *sets]))
+        return VaeStageConfig(**load_config(Path("configs/srba_oooo/vae.yaml"), [*NAMED, *sets]))
 
     stats = f"adapter.change_stats={_change_json(tmp_path / 'c.json', 2)}"
     assert config(stats, "data.frame_stride=2").adapter.change_stats
@@ -675,7 +675,7 @@ def test_stacked_evaluation_scores_the_kept_frames_as_the_plain_one(make_h5, tmp
 
 def test_stack_frames_refuses_what_it_cannot_combine(tmp_path):
     def config(*sets):
-        return VaeStageConfig(**load_config(Path("configs/wan/srba_oooo/vae.yaml"), [*NAMED, *sets]))
+        return VaeStageConfig(**load_config(Path("configs/srba_oooo/vae.yaml"), [*NAMED, *sets]))
 
     stack = ["data.stack_frames=true", "data.frame_stride=4", "data.clip=true", "data.frames_per_sim=5"]
     assert config(*stack).data.clip_len == 17 and config(*stack[1:]).data.clip_len == 5

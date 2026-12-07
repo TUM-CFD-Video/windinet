@@ -2,7 +2,7 @@
 """One video from the Wan 2.1 DiT: zero-shot text-to-video, or a simulation taken partly back to noise and
 denoised again (SDEdit; strength 0 is the plain VAE round trip of the simulation).
 
-    python scripts/eval/sample_dit.py configs/wan/sample.yaml --name zs_native --desc "..." [--set height=256 ...]
+    python scripts/eval/sample_dit.py configs/sample.yaml --name zs_native --desc "..." [--set height=256 ...]
 
 Writes <results_dir>/<name>/{config.yaml, provenance.json, strip.png, <name>.mp4}. Variants via --set, see
 jobs/lc/dit_zero_shot.txt.

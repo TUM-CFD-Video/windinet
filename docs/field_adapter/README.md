@@ -21,11 +21,11 @@ pip install -e .
 ## Run
 
 ```bash
-# adapter and decoder jointly, LTX protocol (configs/wan/vae.yaml); on an 11 GB card add --set train.micro_batch=1
-python scripts/train/train_vae.py configs/wan/vae.yaml --name pairs_joint --desc "pairs, joint, 1000 updates"
+# adapter and decoder jointly, LTX protocol (configs/vae.yaml); on an 11 GB card add --set train.micro_batch=1
+python scripts/train/train_vae.py configs/vae.yaml --name pairs_joint --desc "pairs, joint, 1000 updates"
 
 # evaluate a saved adapter on the frozen VAE without training
-python scripts/train/train_vae.py configs/wan/vae.yaml --name eval --desc "..." --set train.steps=0 \
+python scripts/train/train_vae.py configs/vae.yaml --name eval --desc "..." --set train.steps=0 \
     --set load=results/wan/eulermq/vae/res256/pairs/adapter
 
 # reproduce any run from its own config
