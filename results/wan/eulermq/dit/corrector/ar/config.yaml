@@ -1,5 +1,5 @@
 # ar: autoregressive corrector (17.5M U-Net, own previous frame + Wan frames t-1, t, t+1) on stage3_d4's decoded 2-step rollouts, 4 seeds x D4, burn-in + 4-step window, VRMSE^2: does a corrector with its own history beat Wan alone (0.232) and the control
-# Re-run: python scripts/wan/train_corrector.py results/wan/eulermq/dit/corrector/ar/config.yaml --name <new name>
+# Re-run: python scripts/train/train_corrector.py results/wan/eulermq/dit/corrector/ar/config.yaml --name <new name>
 name: ar
 description: 'autoregressive corrector (17.5M U-Net, own previous frame + Wan frames t-1, t, t+1) on stage3_d4''s decoded 2-step rollouts, 4 seeds x D4, burn-in + 4-step window, VRMSE^2: does a corrector
   with its own history beat Wan alone (0.232) and the control'
