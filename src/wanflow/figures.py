@@ -6,9 +6,9 @@ from pathlib import Path
 
 import torch
 
+from wanflow.data.config import DataConfig
 from wanflow.data.specs import Spec
 from wanflow.field_adapter import group_tag
-from wanflow.vae.config import DataConfig
 
 
 def to_uint8(video: torch.Tensor) -> torch.Tensor:

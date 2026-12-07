@@ -6,12 +6,12 @@ import torch
 from torch.utils.data import DataLoader
 
 from wanflow.benchmark import Benchmark
+from wanflow.data.config import DataConfig
 from wanflow.data.dataset import FrameDataset
 from wanflow.data.reader import load_field_stats
 from wanflow.data.specs import EULERMQ, SRBA_OOOO
 from wanflow.field_adapter import GroupedAdapter
 from wanflow.figures import _display, _shown, save_examples, save_panel
-from wanflow.vae.config import DataConfig
 from wanflow.vae.evaluate import evaluate
 
 POSITIVE = {"mean": 1.6, "std": 2.0, "min": 0.01, "max": 30.0, "p0_1": 0.02, "p99_9": 20.0}

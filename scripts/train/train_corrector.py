@@ -26,6 +26,7 @@ from wanflow.corrector.config import CorrectorStageConfig
 from wanflow.corrector.data import RolloutFields, Windows
 from wanflow.corrector.evaluate import evaluate
 from wanflow.corrector.model import Corrector, rollout, teacher_forced
+from wanflow.data.config import DataConfig
 from wanflow.data.reader import load_field_stats
 from wanflow.data.specs import EULERMQ
 from wanflow.distributed import all_mean, rank, shard, sync, world
@@ -36,7 +37,6 @@ from wanflow.experiment.optim import EMA, adamw
 from wanflow.experiment.runs import provenance, save_state, write_index
 from wanflow.figures import save_dit_curves, save_examples
 from wanflow.metrics import vrmse
-from wanflow.vae.config import DataConfig
 
 
 def eval_loader(cfg: CorrectorStageConfig, split: str, h5: str, ids: list[str], batch: int) -> DataLoader:

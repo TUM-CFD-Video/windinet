@@ -8,7 +8,8 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from wanflow import REPO
-from wanflow.vae.config import DataConfig, _Base, _Stage
+from wanflow.data.config import DataConfig, _Base
+from wanflow.vae.config import _Stage
 
 
 class EncodeConfig(_Base):
