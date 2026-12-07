@@ -8,7 +8,8 @@ from the true frame 0 and score it beside Wan alone.
     torchrun ... --set model.history=0 --name control --desc "..."  # control: Wan's frames alone
 
 Writes <results_dir>/<name>/{config.yaml, metrics.json, curves.png, corrected_gamma<g>.mp4, example_gamma<g>.pt,
-corrector.pt, corrector_<step>.pt} (big files in weights_dir, symlinked) and regenerates the results_dir index.
+corrector.safetensors, corrector_<step>.safetensors} (big files in weights_dir, symlinked) and regenerates the
+results_dir index.
 """
 
 from __future__ import annotations
@@ -34,7 +35,7 @@ from wanflow.dit.latents import encode_info
 from wanflow.experiment.config import load_config, start_run
 from wanflow.experiment.log import log_metrics, log_progress
 from wanflow.experiment.optim import EMA, adamw
-from wanflow.experiment.runs import provenance, save_state, write_index
+from wanflow.experiment.runs import load_state, provenance, save_state, write_index
 from wanflow.figures import save_dit_curves, save_examples
 from wanflow.metrics import vrmse
 
@@ -59,7 +60,7 @@ def build(cfg: CorrectorStageConfig, device: torch.device) -> Corrector:
     """The corrector, from `load` or fresh; the same weights on every rank."""
     model = Corrector(cfg.model, load_field_stats(cfg.data.stats_json)).to(device)
     if cfg.load:
-        model.load_state_dict(torch.load(Path(cfg.load) / "corrector.pt", map_location=device))
+        model.load_state_dict(load_state(Path(cfg.load) / "corrector", device))
     sync(model)  # start_run seeds every rank differently
     return model
 
@@ -160,8 +161,8 @@ def main(
             metrics = validate(model, val, train_eval, stride)
             history.append({"step": step, "train": {"loss": loss}, **metrics})
             log_metrics(f"val {step}", metrics, loss, time.time() - t0)
-            if rank == 0 and step < cfg.train.steps:  # the last point is the final corrector.pt below
-                save_state(run_dir, f"corrector_{step}.pt", model.state_dict(), cfg.weights_dir)
+            if rank == 0 and step < cfg.train.steps:  # the last point is the final corrector below
+                save_state(run_dir, f"corrector_{step}.safetensors", model.state_dict(), cfg.weights_dir)
                 (run_dir / "history.json").write_text(json.dumps(history, indent=1))  # the curve so far, if killed
             if ema and step < cfg.train.steps:  # from the last step on: the average
                 ema.swap()
@@ -174,7 +175,7 @@ def main(
     save_examples(examples, fields, cfg.data, run_dir, cfg.weights_dir, "rollout")
     save_dit_curves(steps, history, final, fields, run_dir / "curves.png")
     if cfg.train.steps:
-        save_state(run_dir, "corrector.pt", model.state_dict(), cfg.weights_dir)
+        save_state(run_dir, "corrector.safetensors", model.state_dict(), cfg.weights_dir)
     record = {
         "config": cfg.model_dump(),
         "provenance": provenance(started, world),

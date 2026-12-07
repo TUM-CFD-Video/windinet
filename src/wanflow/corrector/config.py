@@ -64,10 +64,10 @@ class CorrectorStageConfig(_Stage):
         min_length=1,
         description="decoded Wan rollouts (decode_rollouts.py), one folder per sampling seed; the first is evaluated",
     )
-    load: str | None = Field(default=None, description="corrector run folder to evaluate or continue (corrector.pt)")
+    load: str | None = Field(default=None, description="corrector run folder to evaluate or continue")
     results_dir: str | None = Field(
         default=None, description="one folder per run is created here; None = results/wan/<data.dataset>/dit/corrector"
     )
     weights_dir: str | None = Field(
-        default=None, description="where corrector.pt and example_*.pt go, symlinked from the run; None = run folder"
+        default=None, description="where the weights and example_*.pt go, symlinked from the run; None = run folder"
     )

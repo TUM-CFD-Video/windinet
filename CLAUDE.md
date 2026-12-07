@@ -40,7 +40,8 @@ stages) on branch `dev-lars/main`. This file is Lars's.
 ## Experiments
 
 - Every run needs `--name` (the results folder) and `--desc` (one sentence on what it tests). The script
-  writes `config.yaml`, `metrics.json` with provenance, figures and `adapter.pt`; `vae.pt` is not in git.
+  writes `config.yaml`, `metrics.json` with provenance, figures and `adapter.safetensors`; `vae.safetensors` is not
+  in git (older runs: `.pt`).
 - The `README.md` index of a results folder is generated (`scripts/eval/index_runs.py`); do not edit.
 - A run folder stays only if a number in a document under `docs/` comes from it; every table there has a `run`
   column. Unused runs are deleted. New VAE-stage runs go to `results/wan/<dataset>/vae`; `results/field_adapter` is the
@@ -53,6 +54,7 @@ stages) on branch `dev-lars/main`. This file is Lars's.
 ```bash
 conda activate windinet                      # local: /home/schwollie/anaconda3/envs/windinet
 pip install -e . && pip install ruff         # src layout: installs src/wanflow
+# an env that still has the old editable `windinet`: pip uninstall -y windinet && pip install -e .
 ```
 
 Older checkouts still in sparse-checkout cone mode: `git pull` first, only then `git sparse-checkout disable`; changing

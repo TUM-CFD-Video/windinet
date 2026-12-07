@@ -18,6 +18,7 @@ from transformers import T5TokenizerFast, UMT5EncoderModel
 from wanflow import REPO
 from wanflow.dit.compress.prune import shrink
 from wanflow.dit.compress.select import select_weights
+from wanflow.experiment.runs import load_state
 
 
 def encode_text(prompts: list[str], device: torch.device | str, repo: str = REPO, max_len: int = 512) -> torch.Tensor:
@@ -142,7 +143,7 @@ class WanDiT:
             shrink(self.transformer, pruned)
         self.transformer.to(device).requires_grad_(train).eval()
         if load:
-            self.transformer.load_state_dict(torch.load(load, map_location=device))
+            self.transformer.load_state_dict(load_state(Path(load), device))
         if checkpointing:
             self.transformer.enable_gradient_checkpointing()
         self.scheduler = UniPCMultistepScheduler.from_pretrained(

@@ -1,8 +1,9 @@
 """Per-run records: what produced a run (provenance) and the index of a results stage.
 
 A run folder holds config.yaml (the resolved config: name, description, every setting; re-runnable as is),
-metrics.json (the outcome, plus the provenance block) and the figures and weights. Big files (vae.pt, dit.pt,
-cond.pt, example_*.pt; not the mp4s) go to `weights_dir` behind a symlink, so the repo keeps only the small adapter.pt.
+metrics.json (the outcome, plus the provenance block) and the figures and weights. Big files (vae, dit and cond
+weights, example_*.pt; not the mp4s) go to `weights_dir` behind a symlink, so the repo keeps only the small adapter
+weights. Weights are .safetensors; runs before 2026-12 hold .pt, which load_state reads too.
 The index README.md of a stage folder is generated from those files; edit a description in config.yaml, not in the
 index.
 """
@@ -59,12 +60,35 @@ def big_file(run_dir: Path, name: str, weights_dir: str | None = None) -> Path:
 
 
 def save_state(run_dir: Path, name: str, state: dict, weights_dir: str | None = None) -> None:
+    """`state` as <run_dir>/<name>: module weights as .safetensors, anything else (optimizer moments) as .pt."""
     import torch  # imported here: the index script needs no torch
+    from safetensors.torch import save
 
     path = big_file(run_dir, name, weights_dir)
-    tmp = path.with_suffix(".tmp.pt")  # replaced when complete: a kill mid-save keeps the previous file
-    torch.save(state, tmp)
+    tmp = path.with_suffix(".tmp" + path.suffix)  # replaced when complete: a kill mid-save keeps the previous file
+    if path.suffix == ".safetensors":
+        tmp.write_bytes(save({k: v.contiguous() for k, v in state.items()}))  # save_file ignores the umask: 0600
+    else:
+        torch.save(state, tmp)
     tmp.replace(path)
+
+
+def weights_file(path: Path) -> Path:
+    """The weights saved as `path` whatever its suffix: <stem>.safetensors, else <stem>.pt of runs before 2026-12;
+    the .safetensors path if neither exists."""
+    new, old = path.with_suffix(".safetensors"), path.with_suffix(".pt")
+    return old if old.exists() and not new.exists() else new
+
+
+def load_state(path: Path, device) -> dict:
+    """The state dict saved as `path` (any suffix, see weights_file) on `device`."""
+    import torch
+    from safetensors.torch import load_file
+
+    path = weights_file(path)
+    if path.suffix == ".pt":
+        return torch.load(path, map_location=device)
+    return load_file(path, device=str(device))
 
 
 def write_config(cfg: dict, path: Path) -> None:
@@ -137,7 +161,8 @@ def write_index(stage_dir: Path) -> Path:
         "VRMSE per field on the test simulations in physical units (0.05 = 5 % of the field's spread), averaged over",
         "the simulations; ± is the std over simulations of the field mean. H1 = relative gradient error, SSIM as",
         "Wang et al. (rollouts; the other metrics are in metrics.json). Each folder holds config.yaml",
-        "(re-runnable), metrics.json, panel.png, curves.png, adapter.pt and, for VAE fine-tunes, vae.pt (not in git).",
+        "(re-runnable), metrics.json, panel.png, curves.png, adapter.safetensors and, for VAE fine-tunes,",
+        "vae.safetensors (not in git; runs before 2026-12 hold .pt).",
         "A row `run/stage` is a continuation or evaluation of `run` (its own config.yaml names `load`).",
         "",
         "| " + " | ".join(head) + " |",

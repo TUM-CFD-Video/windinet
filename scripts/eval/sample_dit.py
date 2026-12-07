@@ -52,7 +52,7 @@ def main(
         frames, _ = FrameDataset(h5, [sid], None, 0, consecutive=True, spec=spec)[0]
         init = vae.encode(adapter(adapter.select(frames.to(device)))[0].movedim(0, 1)[None])
     shape = init.shape if init is not None else (1, 16, (cfg.frames - 1) // 4 + 1, cfg.height // 8, cfg.width // 8)
-    dit = WanDiT(device, load=Path(cfg.load) / "dit.pt" if cfg.load else None)
+    dit = WanDiT(device, load=Path(cfg.load) / "dit" if cfg.load else None)
     latents = dit.sample(
         cond[:1], cond[1:], shape, cfg.steps, cfg.guidance, cfg.seed, init, cfg.strength, int(cfg.keep_first_frame)
     )

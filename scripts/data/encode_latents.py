@@ -58,7 +58,7 @@ def encode_sim(adapter, vaes: list[WanVAE], frames: torch.Tensor, sid: str, file
 
 def main(
     config_path: Path = typer.Argument(..., help="VAE-stage YAML: data files and split"),
-    load: str = typer.Option(..., help="VAE-stage run folder: adapter.pt and, if fine-tuned, vae.pt or vae_<group>.pt"),
+    load: str = typer.Option(..., help="VAE-stage run folder: adapter and, if fine-tuned, vae or vae_<group> weights"),
     out: str = typer.Option(..., help="latent folder"),
     sims: int | None = typer.Option(None, help="first n sims per split (smoke)"),
     all_starts: bool = typer.Option(False, help="also every train sim from each chunk boundary of its first half"),

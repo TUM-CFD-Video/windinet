@@ -11,10 +11,10 @@ Usage:
     torchrun --standalone --nproc_per_node=8 scripts/train/train_vae.py ...   # one process per GPU, same config:
     train.batch_sims is the global batch, split over the ranks; evaluation is sharded; rank 0 logs and writes.
 Every run needs a name and a one-sentence description. Writes
-<results_dir>/<name>/{config.yaml, metrics.json, panel.png, curves.png, adapter.pt[, vae.pt]}, the test videos (the
-first sim at the lowest and the highest first scalar, the worst and the best sim by VRMSE) and regenerates
-the results_dir README.md index. config.yaml is the resolved config and re-runs as is; metrics.json carries the
-provenance (commit, command, versions, GPU, wall time).
+<results_dir>/<name>/{config.yaml, metrics.json, panel.png, curves.png, adapter.safetensors[, vae.safetensors]},
+the test videos (the first sim at the lowest and the highest first scalar, the worst and the best sim by VRMSE) and
+regenerates the results_dir README.md index. config.yaml is the resolved config and re-runs as is; metrics.json
+carries the provenance (commit, command, versions, GPU, wall time).
 
 Evaluation: mid-run on data.eval_sims validation sims with the training clip length ("val"); at the end on every
 test simulation's whole trajectory ("final"), the metric of the LTX baseline (thesis eq. 5.11); with
@@ -45,7 +45,7 @@ from wanflow.dit.latents import WithLatents, check_encoding
 from wanflow.experiment.config import start_run
 from wanflow.experiment.log import log_metrics, log_progress
 from wanflow.experiment.optim import adamw, rel_change
-from wanflow.experiment.runs import provenance, write_index
+from wanflow.experiment.runs import provenance, weights_file, write_index
 from wanflow.field_adapter import GroupedAdapter, group_tag
 from wanflow.figures import save_adapter_rgb, save_examples, save_panel, save_vae_curves
 from wanflow.metrics import extremes
@@ -132,9 +132,10 @@ def build(cfg: VaeStageConfig, train_ids: list[str], device: torch.device) -> tu
         adapter.init_from_data(adapter.select(probe(cfg, train_ids)).to(device))
     if adapter.changes is not None and not loaded.get("adapter", {}).get("change_stats"):
         adapter.changes.init_from_data(adapter.select(probe(cfg, train_ids, changes=True)).to(device))
-    if cfg.vae_load:  # VAE i takes vae_<i-th letter>.pt, else vae.pt: groups are matched by position, not by name
+    if cfg.vae_load:  # VAE i takes vae_<i-th letter>, else vae: groups are matched by position, not by name
         run, n = Path(cfg.vae_load), len(vaes)
-        if not n or not all((run / vae_file(i, n)).exists() or (run / "vae.pt").exists() for i in range(n)):
+        shared = weights_file(run / "vae").exists()
+        if not n or not all(shared or weights_file(run / vae_file(i, n)).exists() for i in range(n)):
             raise typer.BadParameter(f"vae_load: {run} has no weights for {len(vaes)} VAE(s)")
         load_weights(run, None, vaes, device)
     sync(adapter)  # the init subsamples at random: every rank takes rank 0's

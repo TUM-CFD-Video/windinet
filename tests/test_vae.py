@@ -21,7 +21,7 @@ from wanflow.data.splits import val_split
 from wanflow.dit.config import DitStageConfig
 from wanflow.experiment.config import load_config
 from wanflow.experiment.log import log_metrics
-from wanflow.experiment.runs import run_dataset, write_config, write_index
+from wanflow.experiment.runs import load_state, run_dataset, save_state, write_config, write_index
 from wanflow.field_adapter import FieldAdapter, GroupedAdapter, load_adapter
 from wanflow.field_adapter.bijections import PreNorm
 from wanflow.field_adapter.grouping import shared_vector_stats
@@ -464,6 +464,17 @@ def test_load_weights_without_adapter_takes_only_the_vae(tmp_path):
     torch.save(state, tmp_path / "vae.pt")  # no adapter.pt in the folder
     load_weights(tmp_path, None, [vae], torch.device("cpu"))
     assert (vae.vae.weight == 7).all()
+
+
+def test_weights_round_trip_and_safetensors_win_over_pt(tmp_path):
+    torch.save({"w": torch.zeros(1)}, tmp_path / "vae.pt")  # a run from before safetensors
+    assert load_state(tmp_path / "vae", "cpu")["w"].shape == (1,)
+    state = {"w": torch.randn(3, 4).t(), "b": torch.randn(2, dtype=torch.bfloat16), "mask": torch.tensor([True, False])}
+    save_state(tmp_path, "vae.safetensors", state, str(tmp_path / "scratch"))
+    assert (tmp_path / "vae.safetensors").is_symlink()
+    loaded = load_state(tmp_path / "vae.pt", "cpu")  # whatever suffix is asked for
+    assert loaded.keys() == state.keys()  # safetensors stores them sorted, not in insertion order
+    assert all(loaded[k].dtype == v.dtype and torch.equal(loaded[k], v) for k, v in state.items())
 
 
 WIDE = {k: {"mean": 10.0, "std": 10.0, "min": -40.0, "max": 40.0} for k in (*SRBA_OOOO.fields, "log_pressure")}

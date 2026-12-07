@@ -19,6 +19,7 @@ from torch import nn
 
 from wanflow.data.reader import load_field_stats
 from wanflow.data.specs import SPECS, Spec
+from wanflow.experiment.runs import load_state
 
 from .bijections import FieldAdapter, PreNorm
 
@@ -89,7 +90,7 @@ class GroupedAdapter(nn.Module):
 
     def _load_from_state_dict(self, state_dict, prefix, *args, **kwargs):
         key = prefix + "changes."
-        if self.changes is not None and not any(k.startswith(key) for k in state_dict):  # a state run's adapter.pt
+        if self.changes is not None and not any(k.startswith(key) for k in state_dict):  # a state run's adapter weights
             state_dict.update({key + k: v for k, v in self.changes.state_dict().items()})
         super()._load_from_state_dict(state_dict, prefix, *args, **kwargs)
 
@@ -125,7 +126,7 @@ class GroupedAdapter(nn.Module):
 
 def load_adapter(run: str | Path, device: torch.device | str) -> GroupedAdapter:
     """The trained adapter of a VAE-stage run folder: groups, dataset and stats from its config.yaml, weights from
-    adapter.pt (clip_quantile only sets an init, so the default stands in)."""
+    its adapter weights (clip_quantile only sets an init, so the default stands in)."""
     run = Path(run)
     cfg = yaml.safe_load((run / "config.yaml").read_text())
     spec = SPECS[cfg["data"].get("dataset", "eulermq")]
@@ -133,5 +134,5 @@ def load_adapter(run: str | Path, device: torch.device | str) -> GroupedAdapter:
     a = cfg["adapter"]
     changes = load_field_stats(a["change_stats"]) if a.get("change_stats") else None
     adapter = GroupedAdapter(a["groups"], stats, spec, a.get("log_fields"), change_stats=changes).to(device)
-    adapter.load_state_dict(torch.load(run / "adapter.pt", map_location=device))
+    adapter.load_state_dict(load_state(run / "adapter", device))
     return adapter

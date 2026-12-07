@@ -17,7 +17,7 @@ class EncodeConfig(_Base):
 
     data: DataConfig
     load: str = Field(
-        description="VAE-stage run folder: its adapter.pt, its fine-tuned vae.pt or vae_<group>.pt if any, and adapter "
+        description="VAE-stage run folder: its adapter, its fine-tuned vae or vae_<group> weights if any, and adapter "
         "groups (config.yaml)"
     )
     out: str = Field(description="latent folder: <out>/<split>/<sim id>.pt and <out>/encode.yaml")
@@ -54,7 +54,7 @@ class SampleConfig(_Base):
     keep_first_frame: bool = Field(
         default=False, description="keep `source`'s first latent frame clean (timestep 0), generate the rest"
     )
-    load: str | None = Field(default=None, description="DiT run folder (dit.pt); None = pretrained Wan 2.1")
+    load: str | None = Field(default=None, description="DiT run folder (dit.safetensors); None = pretrained Wan 2.1")
     results_dir: str = Field(
         default="results/wan/eulermq/dit/zero_shot", description="one folder per sample is created here"
     )
@@ -288,7 +288,7 @@ class PruneConfig(_Base):
 class DistillConfig(_Base):
     """Knowledge distillation from a frozen teacher run, evaluated on the fly without gradients."""
 
-    teacher: str = Field(description="DiT run folder of the teacher: its dit.pt and cond.pt")
+    teacher: str = Field(description="DiT run folder of the teacher: its dit and cond weights")
     flow: float = Field(default=1.0, ge=0, description="weight of the flow loss on the ground truth (the anchor)")
     velocity: float = Field(
         default=1.0, ge=0, description="weight of the MSE to the teacher's velocity at the same inputs and states"
@@ -313,9 +313,9 @@ class DitStageConfig(_Stage):
     train: DitTrainConfig = DitTrainConfig()
     sampling: SamplingConfig = SamplingConfig()
     vae: str = Field(description="VAE-stage run folder: the adapter and the (fine-tuned) decoders behind the latents")
-    load: str | None = Field(default=None, description="DiT run folder to continue from: its dit.pt and cond.pt")
+    load: str | None = Field(default=None, description="DiT run folder to continue from: its dit and cond weights")
     load_step: int | None = Field(
-        default=None, description="with load: this eval point (dit_<step>.pt, cond_<step>.pt), not the final dit.pt"
+        default=None, description="with load: this eval point (dit_<step>, cond_<step>), not the final dit"
     )
     prune: PruneConfig | None = Field(default=None, description="shrink the loaded transformer before training")
     distill: DistillConfig | None = Field(default=None, description="train against a frozen teacher run")
@@ -351,7 +351,7 @@ class DitStageConfig(_Stage):
     )
     weights_dir: str | None = Field(
         default=None,
-        description="where dit.pt (5.7 GB), cond.pt and the example .pt files go (the results tree mirrored), "
+        description="where dit (5.7 GB), cond weights and the example .pt files go (the results tree mirrored), "
         "symlinked from the run; None = the run folder",
     )
 

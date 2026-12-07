@@ -15,10 +15,11 @@ latent frames stay clean at timestep 0 and are left out of the loss. train.pixel
 latents, L1 + gradient-difference L1 between the decoded clean-latent estimate and the decoded clean latent.
 train.batch_sims is the global batch, split over
 the ranks; evaluation is sharded; rank 0 logs and writes <results_dir>/<name>/{config.yaml, metrics.json, curves.png,
-rollout_<label>.mp4 + example_<label>.pt per `examples` (<first scalar><value>, worst, best), dit.pt,
-cond.pt, dit_<step>.pt per eval point} (examples and weights in weights_dir, symlinked) and regenerates the
-results_dir index. `load` + `load_step` evaluate (or continue from) an eval point. With train.ema, every evaluation
-and every saved weight file is the EMA of the weights, and the raw weights are evaluated beside it (raw_* metrics).
+rollout_<label>.mp4 + example_<label>.pt per `examples` (<first scalar><value>, worst, best),
+dit.safetensors, cond.safetensors, dit_<step>.safetensors per eval point} (examples and weights in weights_dir,
+symlinked) and regenerates the results_dir index. `load` + `load_step` evaluate (or continue from) an eval point. With
+train.ema, every evaluation and every saved weight file is the EMA of the weights, and the raw weights are evaluated
+beside it (raw_* metrics).
 """
 
 from __future__ import annotations
@@ -56,7 +57,7 @@ from wanflow.dit.rollout import noise_seeds, rollout
 from wanflow.experiment.config import start_run
 from wanflow.experiment.log import log_metrics, log_progress
 from wanflow.experiment.optim import EMA, adamw
-from wanflow.experiment.runs import provenance, save_state, write_index
+from wanflow.experiment.runs import load_state, provenance, save_state, weights_file, write_index
 from wanflow.field_adapter import load_adapter
 from wanflow.figures import save_dit_curves, save_examples
 from wanflow.metrics import extremes
@@ -129,7 +130,7 @@ def load_dit(cfg: DitStageConfig, device, run: str | None, step: int | None, num
         device,
         dtype,
         cfg.model.repo,
-        load / f"dit{tag(step)}.pt" if load else None,
+        load / f"dit{tag(step)}" if load else None,
         train=train,
         checkpointing=cfg.model.checkpointing and train,
         num_latents=num_latents,
@@ -143,7 +144,7 @@ def load_dit(cfg: DitStageConfig, device, run: str | None, step: int | None, num
         sync(dit.transformer)  # seeded per rank: every rank takes rank 0's init
     cond = conditioning.build(cfg.cond, cfg.data.spec, device, dit.transformer.condition_embedder)
     if load:
-        load_cond(cfg, cond, load / f"cond{tag(step)}.pt")
+        load_cond(cfg, cond, weights_file(load / f"cond{tag(step)}"))
     sync(cond)  # a fresh embedding is random: every rank takes rank 0's
     cond.requires_grad_(train)
     if cfg.noise != "random":
@@ -156,7 +157,7 @@ def load_cond(cfg: DitStageConfig, cond: torch.nn.Module, path: Path) -> None:
     """The saved conditioning if it embeds the same inputs, else (other dataset or kind) a fresh one."""
     if not path.exists():
         return
-    state, mine = torch.load(path, map_location="cpu"), cond.state_dict()
+    state, mine = load_state(path, "cpu"), cond.state_dict()
     if state.keys() == mine.keys() and all(state[k].shape == mine[k].shape for k in mine):
         cond.load_state_dict(state)
     else:
@@ -363,10 +364,10 @@ def example_ends(cfg: DitStageConfig, ids: list[str]) -> tuple[float, float]:
 
 
 def save_run(run_dir: Path, dit: WanDiT, cond, weights_dir: str | None, step: int | None = None) -> None:
-    """Final weights as dit.pt and cond.pt; with `step`, dit_<step>.pt and cond_<step>.pt (every eval point stays)."""
-    save_state(run_dir, f"dit{tag(step)}.pt", dit.transformer.state_dict(), weights_dir)
+    """Final weights as dit and cond; with `step`, dit_<step> and cond_<step> (every eval point stays)."""
+    save_state(run_dir, f"dit{tag(step)}.safetensors", dit.transformer.state_dict(), weights_dir)
     if list(cond.parameters()):
-        save_state(run_dir, f"cond{tag(step)}.pt", cond.state_dict(), weights_dir)
+        save_state(run_dir, f"cond{tag(step)}.safetensors", cond.state_dict(), weights_dir)
     if dit.noise is not None:
         torch.save(dit.noise.detach().cpu(), run_dir / f"noise{tag(step)}.pt")  # 1.7 MB: in the run folder, gitignored
 
@@ -504,7 +505,7 @@ def main(
             metrics = validate(dit, cond, adapter, vaes, val_loaders, train_eval_loaders, ends, cfg, close)
             history.append({"step": step, "lr": lr, "train": terms, **metrics, **as_raw(raw)})
             log_metrics(f"val {step} (lr {lr:.1e})", metrics, terms["loss"], time.time() - t0)
-            if rank == 0 and step < cfg.train.steps:  # the last point is the final dit.pt below
+            if rank == 0 and step < cfg.train.steps:  # the last point is the final dit below
                 save_run(run_dir, dit, cond, cfg.weights_dir, step)
                 (run_dir / "history.json").write_text(json.dumps(history, indent=1))  # the curve so far, if killed
             if ema:
@@ -514,7 +515,7 @@ def main(
     if raw:
         log_metrics(f"raw test {len(test_ids)} sims", raw)
     if ema:
-        ema.swap()  # from here on the average: test, videos, dit.pt
+        ema.swap()  # from here on the average: test, videos, dit
     final, examples = evaluate(dit, cond, adapter, vaes, test_loaders, ends, cfg)
     final |= as_raw(raw)
     log_metrics(f"test {len(test_ids)} sims", final, elapsed=time.time() - t0)

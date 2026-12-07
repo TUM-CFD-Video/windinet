@@ -160,11 +160,11 @@ class VaeStageConfig(_Stage):
     train: TrainConfig = TrainConfig()
     load: str | None = Field(
         default=None,
-        description="run folder to continue from: its adapter.pt and, if present, vae.pt or one vae_<group>.pt per VAE",
+        description="run folder to continue from: its adapter and, if present, vae or one vae_<group> per VAE",
     )
     vae_load: str | None = Field(
         default=None,
-        description="VAE-stage run folder (any dataset) whose vae.pt or vae_<group>.pt the VAEs take instead of those "
+        description="VAE-stage run folder (any dataset) whose vae or vae_<group> the VAEs take instead of those "
         "in `load`; the adapter still comes from `load`",
     )
     results_dir: str | None = Field(
@@ -172,7 +172,7 @@ class VaeStageConfig(_Stage):
     )
     weights_dir: str | None = Field(
         default=None,
-        description="where vae.pt (280+ MB) is written, with a symlink in the run folder; None = the run folder itself",
+        description="where vae (280+ MB) is written, with a symlink in the run folder; None = the run folder itself",
     )
 
     @model_validator(mode="after")
