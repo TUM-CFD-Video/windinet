@@ -5,8 +5,8 @@ description: 'control without the interface stage: widened VAE from pretrained (
   per update, 8000 updates, bf16 with fp32 io convs; as many training frames as res256/quad/full_io1e-4 on short clips'
 vae: wan
 data:
-  h5_path: euler_mq_dataset/256x256_ds/train.h5
-  test_h5: euler_mq_dataset/256x256_ds/test.h5
+  h5_path: datasets/eulermq/256x256_ds/train.h5
+  test_h5: datasets/eulermq/256x256_ds/test.h5
   stats_json: results/field_adapter/00_stats/eulermq_256_train_stats.json
   val_sims: 500
   split_seed: 42

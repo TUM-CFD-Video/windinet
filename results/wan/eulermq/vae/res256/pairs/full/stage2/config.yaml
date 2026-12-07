@@ -4,8 +4,8 @@ name: res256/pairs/full/stage2
 description: 'stage 2 of the pairs encoder + decoder fine-tune: 2000 more updates from res256/pairs/full at 5e-6 (warm-up 100, cosine), adapter fixed; the floor at roughly twice the weight drift'
 vae: wan
 data:
-  h5_path: euler_mq_dataset/256x256_ds/train.h5
-  test_h5: euler_mq_dataset/256x256_ds/test.h5
+  h5_path: datasets/eulermq/256x256_ds/train.h5
+  test_h5: datasets/eulermq/256x256_ds/test.h5
   stats_json: results/field_adapter/00_stats/eulermq_256_test_stats.json
   val_sims: 500
   split_seed: 42

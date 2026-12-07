@@ -56,7 +56,7 @@ Checkouts from before the removal still use sparse-checkout in cone mode. Leave 
 DELETES ignored files (datasets, checkpoints) in any directory that leaves it.
 
 Configs reach the data through `datasets/<name>` (`datasets/eulermq`, `datasets/srba_oooo`): git-ignored symlinks to
-scratch that hold no data. Older eulermq runs read `euler_mq_dataset/<resolution>`, the same kind of symlink.
+scratch that hold no data.
 
 Clusters: large outputs (latents, rollouts) go to `$WINDINET_WORK`, Hugging Face weights to `$HF_HUB_CACHE`.
 The launchers (`jobs/lumi/lc`, `jobs/jupiter/lc`) source `env.sh` there, which sets both, and `run.sbatch <command>`
