@@ -15,8 +15,8 @@ from diffusers.models.embeddings import TimestepEmbedding, Timesteps
 from torch import nn
 
 from wanflow.data.specs import Spec
-from wanflow.wan.dit.config import CondConfig
-from wanflow.wan.dit.model import encode_text
+from wanflow.dit.config import CondConfig
+from wanflow.dit.model import encode_text
 
 
 class TextTokens(nn.Module):

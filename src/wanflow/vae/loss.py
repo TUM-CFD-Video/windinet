@@ -10,11 +10,11 @@ import torch.nn.functional as F
 
 from wanflow.experiment.metrics import shells
 from wanflow.field_adapter import GroupedAdapter
-from wanflow.wan.vae.config import LossConfig
-from wanflow.wan.vae.roundtrip import decode, encode, kept
+from wanflow.vae.config import LossConfig
+from wanflow.vae.roundtrip import decode, encode, kept
 
 if TYPE_CHECKING:
-    from wanflow.wan.vae.model import WanVAE
+    from wanflow.vae.model import WanVAE
 
 
 def rmse(d: torch.Tensor) -> torch.Tensor:

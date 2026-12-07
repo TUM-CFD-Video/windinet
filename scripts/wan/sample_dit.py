@@ -19,14 +19,14 @@ import typer
 
 from wanflow.data.frames import FrameSampler
 from wanflow.data.specs import SPECS
+from wanflow.dit.conditioning import TextTokens
+from wanflow.dit.config import SampleConfig
+from wanflow.dit.model import WanDiT
 from wanflow.experiment.config import start_run
 from wanflow.experiment.runs import provenance, run_dataset
 from wanflow.field_adapter import load_adapter
-from wanflow.wan.dit.conditioning import TextTokens
-from wanflow.wan.dit.config import SampleConfig
-from wanflow.wan.dit.model import WanDiT
-from wanflow.wan.figures import save_strip, save_video
-from wanflow.wan.vae.model import WanVAE
+from wanflow.figures import save_strip, save_video
+from wanflow.vae.model import WanVAE
 
 
 @torch.no_grad()

@@ -16,7 +16,7 @@ pip install -e .
 - The Fréchet latent diagnostic (natural-video reference) is no longer in the code; its numbers in ablations.md
   are in the run folders' metrics.json, the last code with it is commit 2c65a29.
 - Wan weights come from the HF cache (`Wan-AI/Wan2.1-T2V-1.3B-Diffusers`, VAE only, 500 MB).
-- GPU: fp32. 11 GB is enough with `train.micro_batch: 1` (activation checkpointing in `src/wanflow/wan/vae/model.py`).
+- GPU: fp32. 11 GB is enough with `train.micro_batch: 1` (activation checkpointing in `src/wanflow/vae/model.py`).
 
 ## Run
 
@@ -47,4 +47,4 @@ baseline's metric; loss curve, provenance: commit, command, versions, GPU, wall 
 `panel.png`, `curves.png`, `adapter.pt` (in git) and, for VAE fine-tunes, `vae.pt` (280 to 485 MB, not in git).
 The folder's `README.md` index is regenerated after each run (`scripts/wan/index_runs.py`).
 
-Tests: `pytest tests/test_wan_vae_stage.py`.
+Tests: `pytest tests/test_vae.py`.

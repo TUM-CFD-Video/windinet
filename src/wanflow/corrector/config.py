@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from wanflow.wan.vae.config import DataConfig, _Base, _Stage
+from wanflow.vae.config import DataConfig, _Base, _Stage
 
 
 class CorrectorModelConfig(_Base):

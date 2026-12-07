@@ -8,14 +8,14 @@ import torch
 from torch import nn
 from torch.utils.data import DataLoader
 
+from wanflow.dit.benchmark import SHARED, Benchmark
+from wanflow.dit.config import DitStageConfig
+from wanflow.dit.model import WanDiT
+from wanflow.dit.rollout import noise_seeds, rollout
 from wanflow.experiment.distributed import all_sum, gather
 from wanflow.experiment.metrics import FIELD_METRICS, Aggregate, by_scalar, ensemble_scores, well_windows
 from wanflow.field_adapter import GroupedAdapter
-from wanflow.wan.dit.benchmark import SHARED, Benchmark
-from wanflow.wan.dit.config import DitStageConfig
-from wanflow.wan.dit.model import WanDiT
-from wanflow.wan.dit.rollout import noise_seeds, rollout
-from wanflow.wan.vae.roundtrip import decode
+from wanflow.vae.roundtrip import decode
 
 
 @torch.no_grad()

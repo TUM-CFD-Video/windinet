@@ -130,7 +130,7 @@ minimum, upper bound = 99.9th percentile, signed fields symmetric $\pm\max(|Q_{0
 centred at the lower bound with width 0.5σ, velocity y width 1σ, velocity x linear (a large width); y axis up; time
 in µs. Density is shown as ρ with the pressure rule (asinh centred at the lower bound, width 0.5σ, statistics of ρ):
 the models work on ln ρ and the metrics stay on ln ρ, only the figures and videos exponentiate
-(`src/wanflow/wan/figures.py`, widths in `src/wanflow/data/specs.py`). Why: heavy tails and three Mach regimes; with mean ± 2σ up to 33 % of a pressure frame is out
+(`src/wanflow/figures.py`, widths in `src/wanflow/data/specs.py`). Why: heavy tails and three Mach regimes; with mean ± 2σ up to 33 % of a pressure frame is out
 of range, with min..p99.9 at most 2.3 % (measured on 9 training sims, 3 Mach × 1/3/5 bubbles, × 5 frames in a scratch
 analysis of 2026-11-13 that is not in the repo). Original text: [docs/references/harish_video_spec.md](references/harish_video_spec.md).
 

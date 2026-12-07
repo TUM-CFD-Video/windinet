@@ -5,9 +5,9 @@ from __future__ import annotations
 import torch
 from torch.utils.data import DataLoader
 
+from wanflow.corrector.model import Corrector, rollout
 from wanflow.data.specs import EULERMQ
 from wanflow.experiment.metrics import Aggregate
-from wanflow.wan.corrector.model import Corrector, rollout
 
 
 @torch.no_grad()

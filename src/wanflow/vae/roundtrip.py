@@ -12,7 +12,7 @@ import torch
 from wanflow.field_adapter import GroupedAdapter
 
 if TYPE_CHECKING:
-    from wanflow.wan.vae.model import WanVAE
+    from wanflow.vae.model import WanVAE
 
 
 def to_images(adapter: GroupedAdapter, x: torch.Tensor, clips: int) -> list[torch.Tensor]:

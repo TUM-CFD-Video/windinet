@@ -6,9 +6,9 @@ import torch
 from diffusers import UNet2DModel
 from torch import nn
 
+from wanflow.corrector.config import CorrectorModelConfig
 from wanflow.data.specs import EULERMQ
-from wanflow.wan.corrector.config import CorrectorModelConfig
-from wanflow.wan.dit.model import autocast
+from wanflow.dit.model import autocast
 
 
 class Corrector(nn.Module):

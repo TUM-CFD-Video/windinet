@@ -8,7 +8,7 @@ import torch
 
 from wanflow.data.specs import Spec
 from wanflow.field_adapter import group_tag
-from wanflow.wan.vae.config import DataConfig
+from wanflow.vae.config import DataConfig
 
 
 def to_uint8(video: torch.Tensor) -> torch.Tensor:
@@ -99,8 +99,8 @@ def save_examples(
     """<kind>_<label>.mp4 (src/wanflow/video.py: truth, prediction, |error| per field on train-stat scales) and
     example_<label>.pt of the examples {label: (sim id, truth, pred)}, [F, C, H, W] physical fields; a float label is
     the first scalar of the dataset (gamma<g>, mach<m>), a str one is used as it is (worst, best)."""
+    from wanflow.vae.weights import big_file
     from wanflow.video import write_video
-    from wanflow.wan.weights import big_file
 
     spec, d = data.spec, data.spec.display
     for label, (sid, truth, pred) in examples.items():

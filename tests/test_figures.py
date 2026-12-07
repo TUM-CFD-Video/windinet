@@ -7,11 +7,11 @@ from torch.utils.data import DataLoader
 
 from wanflow.data.frames import FrameSampler, load_field_stats
 from wanflow.data.specs import EULERMQ, SRBA_OOOO
+from wanflow.dit.benchmark import Benchmark
 from wanflow.field_adapter import GroupedAdapter
-from wanflow.wan.dit.benchmark import Benchmark
-from wanflow.wan.figures import _display, _shown, save_examples, save_panel
-from wanflow.wan.vae.config import DataConfig
-from wanflow.wan.vae.evaluate import evaluate
+from wanflow.figures import _display, _shown, save_examples, save_panel
+from wanflow.vae.config import DataConfig
+from wanflow.vae.evaluate import evaluate
 
 POSITIVE = {"mean": 1.6, "std": 2.0, "min": 0.01, "max": 30.0, "p0_1": 0.02, "p99_9": 20.0}
 SIGNED = {"mean": 0.1, "std": 1.0, "min": -4.0, "max": 4.0, "p0_1": -3.0, "p99_9": 2.5}

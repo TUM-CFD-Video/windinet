@@ -6,11 +6,11 @@ import torch
 from torch.utils.data import DataLoader
 
 from wanflow.data.specs import Spec
+from wanflow.dit.benchmark import Benchmark
 from wanflow.experiment.distributed import all_sum, gather, world
 from wanflow.experiment.metrics import Aggregate, by_scalar
 from wanflow.field_adapter import GroupedAdapter
-from wanflow.wan.dit.benchmark import Benchmark
-from wanflow.wan.vae.roundtrip import decode, encode, kept, round_trip, to_images
+from wanflow.vae.roundtrip import decode, encode, kept, round_trip, to_images
 
 
 @torch.no_grad()

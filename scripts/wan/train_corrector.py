@@ -22,22 +22,22 @@ import typer
 import yaml
 from torch.utils.data import DataLoader
 
+from wanflow.corrector.config import CorrectorStageConfig
+from wanflow.corrector.data import RolloutFields, Windows
+from wanflow.corrector.evaluate import evaluate
+from wanflow.corrector.model import Corrector, rollout, teacher_forced
 from wanflow.data.frames import load_field_stats
 from wanflow.data.specs import EULERMQ
+from wanflow.dit.latents import encode_info
 from wanflow.experiment.config import load_config, start_run
 from wanflow.experiment.distributed import all_mean, rank, shard, sync, world
 from wanflow.experiment.log import log_metrics, log_progress
 from wanflow.experiment.metrics import vrmse
 from wanflow.experiment.optim import EMA, adamw
 from wanflow.experiment.runs import provenance, write_index
-from wanflow.wan.corrector.config import CorrectorStageConfig
-from wanflow.wan.corrector.data import RolloutFields, Windows
-from wanflow.wan.corrector.evaluate import evaluate
-from wanflow.wan.corrector.model import Corrector, rollout, teacher_forced
-from wanflow.wan.dit.latents import encode_info
-from wanflow.wan.figures import save_dit_curves, save_examples
-from wanflow.wan.vae.config import DataConfig
-from wanflow.wan.weights import save_state
+from wanflow.figures import save_dit_curves, save_examples
+from wanflow.vae.config import DataConfig
+from wanflow.vae.weights import save_state
 
 
 def eval_loader(cfg: CorrectorStageConfig, split: str, h5: str, ids: list[str], batch: int) -> DataLoader:

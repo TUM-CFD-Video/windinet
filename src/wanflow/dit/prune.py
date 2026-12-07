@@ -11,7 +11,7 @@ from __future__ import annotations
 import torch
 from torch import nn
 
-from wanflow.wan.dit.config import PruneConfig
+from wanflow.dit.config import PruneConfig
 
 
 class Gap(nn.Module):

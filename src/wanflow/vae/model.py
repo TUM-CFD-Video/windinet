@@ -19,8 +19,8 @@ from torch import nn
 from torch.nn.functional import pad
 from torch.utils.checkpoint import checkpoint
 
-from wanflow.wan import REPO
-from wanflow.wan.dit.model import autocast
+from wanflow import REPO
+from wanflow.dit.model import autocast
 
 TEMPORAL = 4  # frames per latent frame
 

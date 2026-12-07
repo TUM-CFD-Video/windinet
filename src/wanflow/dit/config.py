@@ -7,8 +7,8 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
-from wanflow.wan import REPO
-from wanflow.wan.vae.config import DataConfig, _Base, _Stage
+from wanflow import REPO
+from wanflow.vae.config import DataConfig, _Base, _Stage
 
 
 class EncodeConfig(_Base):
@@ -260,7 +260,7 @@ class SamplingConfig(_Base):
 
 
 class PruneConfig(_Base):
-    """Structured pruning of the loaded transformer before training (src/wanflow/wan/dit/prune.py); null = keep."""
+    """Structured pruning of the loaded transformer before training (src/wanflow/dit/prune.py); null = keep."""
 
     depth: int | None = Field(default=None, ge=2, description="blocks kept, the first and the last among them")
     blocks: Literal["spread", "scan"] = Field(

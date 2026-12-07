@@ -2,7 +2,7 @@
 
 The transformer sees normalised latents [B, 16 x num_latents, F', H/8, W/8] (what WanVAE.encode returns, the latents of
 a sample stacked in the channels) and a conditioning tensor [B, L, 4096] through cross-attention
-(wanflow.wan.dit.conditioning builds it). Timesteps can be given per latent frame, which is how a clean conditioning
+(wanflow.dit.conditioning builds it). Timesteps can be given per latent frame, which is how a clean conditioning
 frame is marked (timestep 0).
 """
 
@@ -15,9 +15,9 @@ from diffusers import UniPCMultistepScheduler, WanTransformer3DModel
 from torch import nn
 from transformers import T5TokenizerFast, UMT5EncoderModel
 
-from wanflow.wan import REPO
-from wanflow.wan.dit.prune import shrink
-from wanflow.wan.dit.select import select_weights
+from wanflow import REPO
+from wanflow.dit.prune import shrink
+from wanflow.dit.select import select_weights
 
 
 def encode_text(prompts: list[str], device: torch.device | str, repo: str = REPO, max_len: int = 512) -> torch.Tensor:
@@ -138,7 +138,7 @@ class WanDiT:
         self.num_latents, self.widened = num_latents, num_latents > 1
         if self.widened:
             widen_patchify(self.transformer, num_latents)
-        if pruned:  # the shapes of a pruned run (wanflow.wan.dit.prune), its weights come from `load`
+        if pruned:  # the shapes of a pruned run (wanflow.dit.prune), its weights come from `load`
             shrink(self.transformer, pruned)
         self.transformer.to(device).requires_grad_(train).eval()
         if load:

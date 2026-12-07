@@ -7,24 +7,24 @@ import typer
 import yaml
 from conftest import load_script
 from pydantic import ValidationError
-from test_wan_dit_prune import batches, run, tiny
+from test_compress import batches, run, tiny
 
 from wanflow.data.specs import EULERMQ, SRBA_OOOO
+from wanflow.dit import evaluate
+from wanflow.dit.benchmark import Benchmark
+from wanflow.dit.conditioning import GammaModulation, ScalarTokens, build
+from wanflow.dit.config import CondConfig, DitStageConfig, ModelConfig
+from wanflow.dit.delta import change_stats, from_delta, load_stats, to_delta
+from wanflow.dit.flow import clean_estimate, draw_sigmas, frame_sigmas, gated, noised, velocity_target
+from wanflow.dit.latents import LatentDataset, condition, latent_id, with_augmentations
+from wanflow.dit.model import Modulation, WanDiT, init_scratch, scratch_transformer, widen_patchify
+from wanflow.dit.rollout import rollout
 from wanflow.experiment.config import load_config
 from wanflow.experiment.metrics import FIELD_METRICS, Aggregate, ensemble_scores, field_metrics, power
 from wanflow.experiment.optim import EMA, warmup_cosine
 from wanflow.experiment.runs import settings
-from wanflow.wan.dit import evaluate
-from wanflow.wan.dit.benchmark import Benchmark
-from wanflow.wan.dit.conditioning import GammaModulation, ScalarTokens, build
-from wanflow.wan.dit.config import CondConfig, DitStageConfig, ModelConfig
-from wanflow.wan.dit.delta import change_stats, from_delta, load_stats, to_delta
-from wanflow.wan.dit.flow import clean_estimate, draw_sigmas, frame_sigmas, gated, noised, velocity_target
-from wanflow.wan.dit.latents import LatentDataset, condition, latent_id, with_augmentations
-from wanflow.wan.dit.model import Modulation, WanDiT, init_scratch, scratch_transformer, widen_patchify
-from wanflow.wan.dit.rollout import rollout
-from wanflow.wan.figures import save_dit_curves
-from wanflow.wan.vae.loss import amse, l1_gdl
+from wanflow.figures import save_dit_curves
+from wanflow.vae.loss import amse, l1_gdl
 
 
 def test_flow_endpoints_and_sigma_range():
@@ -338,7 +338,7 @@ def test_aggregate_means_over_sims_with_std_and_windows():
 
 
 def test_benchmark_scores_the_cfd_bench_frames_the_stride_reaches(tmp_path):
-    from wanflow.wan.dit.benchmark import SHARED, Benchmark
+    from wanflow.dit.benchmark import SHARED, Benchmark
 
     stats = {f: {"mean": 0.0, "std": 1.0} for f in EULERMQ.fields}
     (tmp_path / "stats.json").write_text(json.dumps({"data_normalization_stats": stats}))
@@ -436,7 +436,7 @@ def test_with_latents_pairs_each_sims_frames_with_its_rollout(tmp_path):
     import h5py
 
     from wanflow.data.frames import FrameSampler
-    from wanflow.wan.dit.latents import WithLatents
+    from wanflow.dit.latents import WithLatents
 
     ids = ["0000_gamma1.3", "0001_gamma1.4"]
     with h5py.File(tmp_path / "t.h5", "w") as f:
@@ -458,7 +458,7 @@ def test_with_latents_pairs_each_sims_frames_with_its_rollout(tmp_path):
 
 def test_front_distance_and_shift_see_a_moved_front():
     from wanflow.experiment.metrics import shift
-    from wanflow.wan.vae.loss import front_distance, window
+    from wanflow.vae.loss import front_distance, window
 
     x = torch.zeros(2, 1, 64, 64)
     x[..., 30:] = 1.0

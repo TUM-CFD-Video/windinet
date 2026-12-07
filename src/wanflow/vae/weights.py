@@ -60,7 +60,7 @@ def load_weights(run: Path, adapter: GroupedAdapter | None, vaes: list, device: 
 def run_vaes(run: Path, device: torch.device, channels: int, **kw) -> list:
     """The VAEs of a VAE-stage run with its fine-tuned weights, frozen unless `kw` says otherwise: one per adapter group
     with train.vae_per_group, shaped by its config.yaml (`vae_shape`)."""
-    from wanflow.wan.vae.model import WanVAE  # diffusers only when a VAE is used
+    from wanflow.vae.model import WanVAE  # diffusers only when a VAE is used
 
     cfg = yaml.safe_load((run / "config.yaml").read_text())
     if cfg.get("data", {}).get("stack_frames"):

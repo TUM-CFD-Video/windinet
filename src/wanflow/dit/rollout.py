@@ -8,9 +8,9 @@ import zlib
 import torch
 from torch import nn
 
-from wanflow.wan.dit.config import DitStageConfig
-from wanflow.wan.dit.delta import from_delta, to_delta
-from wanflow.wan.dit.model import WanDiT, autocast
+from wanflow.dit.config import DitStageConfig
+from wanflow.dit.delta import from_delta, to_delta
+from wanflow.dit.model import WanDiT, autocast
 
 
 def rollout(

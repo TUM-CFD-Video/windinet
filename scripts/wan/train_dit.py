@@ -35,20 +35,13 @@ import yaml
 from torch.utils.data import DataLoader, WeightedRandomSampler
 
 from wanflow.data.frames import FrameSampler, endless
-from wanflow.experiment.config import start_run
-from wanflow.experiment.distributed import all_mean, all_sum, rank, shard, sync, world
-from wanflow.experiment.log import log_metrics, log_progress
-from wanflow.experiment.metrics import extremes
-from wanflow.experiment.optim import EMA, adamw
-from wanflow.experiment.runs import provenance, write_index
-from wanflow.field_adapter import load_adapter
-from wanflow.wan.dit import conditioning
-from wanflow.wan.dit.config import DitStageConfig
-from wanflow.wan.dit.delta import change_stats, load_stats, to_delta
-from wanflow.wan.dit.distill import Teacher, closeness
-from wanflow.wan.dit.evaluate import evaluate, render
-from wanflow.wan.dit.flow import clean_estimate, draw_sigmas, frame_sigmas, gated, noised, velocity_target
-from wanflow.wan.dit.latents import (
+from wanflow.dit import conditioning
+from wanflow.dit.config import DitStageConfig
+from wanflow.dit.delta import change_stats, load_stats, to_delta
+from wanflow.dit.distill import Teacher, closeness
+from wanflow.dit.evaluate import evaluate, render
+from wanflow.dit.flow import clean_estimate, draw_sigmas, frame_sigmas, gated, noised, velocity_target
+from wanflow.dit.latents import (
     LatentDataset,
     check_encoding,
     condition,
@@ -56,12 +49,19 @@ from wanflow.wan.dit.latents import (
     parse_latent_id,
     with_augmentations,
 )
-from wanflow.wan.dit.model import WanDiT, autocast
-from wanflow.wan.dit.prune import calibrate, choose, compose, importance, shrink
-from wanflow.wan.dit.rollout import noise_seeds, rollout
-from wanflow.wan.figures import save_dit_curves, save_examples
-from wanflow.wan.vae.loss import pixel_loss
-from wanflow.wan.weights import run_vaes, save_state
+from wanflow.dit.model import WanDiT, autocast
+from wanflow.dit.prune import calibrate, choose, compose, importance, shrink
+from wanflow.dit.rollout import noise_seeds, rollout
+from wanflow.experiment.config import start_run
+from wanflow.experiment.distributed import all_mean, all_sum, rank, shard, sync, world
+from wanflow.experiment.log import log_metrics, log_progress
+from wanflow.experiment.metrics import extremes
+from wanflow.experiment.optim import EMA, adamw
+from wanflow.experiment.runs import provenance, write_index
+from wanflow.field_adapter import load_adapter
+from wanflow.figures import save_dit_curves, save_examples
+from wanflow.vae.loss import pixel_loss
+from wanflow.vae.weights import run_vaes, save_state
 
 
 def train_loader(cfg: DitStageConfig, ids: list[str]) -> DataLoader:
