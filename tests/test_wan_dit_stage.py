@@ -15,6 +15,7 @@ from windinet.experiment.metrics import FIELD_METRICS, Aggregate, ensemble_score
 from windinet.experiment.optim import EMA, warmup_cosine
 from windinet.experiment.runs import settings
 from windinet.wan.dit import evaluate
+from windinet.wan.dit.benchmark import Benchmark
 from windinet.wan.dit.conditioning import GammaModulation, ScalarTokens, build
 from windinet.wan.dit.config import CondConfig, DitStageConfig, ModelConfig
 from windinet.wan.dit.delta import change_stats, from_delta, load_stats, to_delta
@@ -64,21 +65,27 @@ def test_latent_files_keep_the_scalars_and_the_turned_direction(tmp_path):
 
 
 def test_one_scalar_keeps_the_gamma_tokens_of_old_runs():
-    from windinet.config import ScalarConditioningConfig
-    from windinet.scalar_embeddings import ScalarEmbedding
-
     torch.manual_seed(0)
     cond = ScalarTokens(4, EULERMQ.ranges)
     mlp = [f"embed.mlp.{i}.{p}" for i in (0, 1, 4, 5, 8) for p in ("weight", "bias")]
     assert list(cond.state_dict()) == ["embed.ranges_min", "embed.ranges_max", "embed.fourier.frequencies", *mlp]
+    tokens = cond(torch.tensor([[1.13], [1.76]]))
+    seen = torch.cat([tokens[0, 0, :4], tokens[1, 3, -2:], tokens.abs().mean()[None]])
+    frozen = [-4.300684668e-4, -5.662810523e-3, 4.928051494e-3, 3.356384812e-3, 1.296054479e-2, 9.981684387e-3]
+    torch.testing.assert_close(seen, torch.tensor([*frozen, 8.422391489e-3]), rtol=1e-5, atol=1e-8)  # Li's, at 68f1dc7
+
+
+def test_benchmark_keeps_lis_numbers(tmp_path):
+    fields = list(EULERMQ.fields)
+    stats = {"data_normalization_stats": {f: {"mean": 1.0, "std": 0.2} for f in fields}}
+    (tmp_path / "stats.json").write_text(json.dumps(stats))
     torch.manual_seed(0)
-    old = ScalarEmbedding(
-        ScalarConditioningConfig(
-            enabled=True, scalar_names=["gamma"], scalar_ranges={"gamma": (1.0, 2.0)}, num_tokens_per_scalar=4
-        )
-    )
-    gamma = torch.tensor([[1.13], [1.76]])
-    assert torch.equal(cond(gamma), old(gamma))
+    x = torch.rand(8, 4, 16, 16) + 0.5
+    x[..., :12, :12] = 0.0  # clamped to -1: windows where the SSIM's eps matters
+    x_hat = x + 0.1 * torch.randn_like(x)
+    seen = Benchmark(str(tmp_path / "stats.json"), fields, 1, "cpu", frames=range(8)).add(x_hat, x)
+    frozen = [0.08573831, 0.16108713, 0.37083530, 113.07381439, 0.32412127, 0.36658198]  # Li's code at 68f1dc7
+    torch.testing.assert_close(seen, torch.tensor(frozen), rtol=1e-5, atol=0)  # float32 rounding: ~1e-6
 
 
 def test_scalar_tokens_tell_the_inputs_apart():

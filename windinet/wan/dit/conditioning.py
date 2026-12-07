@@ -8,13 +8,13 @@ clean first frame is not a conditioning here: it enters through per-token timest
 
 from __future__ import annotations
 
+import math
+
 import torch
 from diffusers.models.embeddings import TimestepEmbedding, Timesteps
 from torch import nn
 
-from windinet.config import ScalarConditioningConfig
 from windinet.data.specs import Spec
-from windinet.scalar_embeddings import ScalarEmbedding
 from windinet.wan.dit.config import CondConfig
 from windinet.wan.dit.model import encode_text
 
@@ -34,6 +34,51 @@ class TextTokens(nn.Module):
         return self.tokens[1:].expand(len(condition), -1, -1)
 
 
+class FourierFeatures(nn.Module):
+    """sin and cos of 2 pi x at `n` frequencies from 1 to 16 (log-spaced)."""
+
+    def __init__(self, n: int):
+        super().__init__()
+        self.register_buffer("frequencies", 2.0 ** (torch.linspace(0, n - 1, n) / n * 4))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        angle = 2 * math.pi * x[..., None].float() * self.frequencies
+        return torch.cat([angle.sin(), angle.cos()], -1)
+
+
+class ScalarEmbedding(nn.Module):
+    """Li's embedding of one scalar: scaled to [0, 1] over `value_range`, 64 Fourier features, an MLP to `tokens`
+    tokens of width 4096. The state dict keeps the layout of Li's windinet.scalar_embeddings, so old runs load."""
+
+    def __init__(self, value_range: tuple[float, float], tokens: int, features: int = 64, hidden: int = 256):
+        super().__init__()
+        self.tokens = tokens
+        self.register_buffer("ranges_min", torch.tensor([float(value_range[0])]))
+        self.register_buffer("ranges_max", torch.tensor([float(value_range[1])]))
+        self.fourier = FourierFeatures(features)
+        self.mlp = nn.Sequential(
+            nn.Linear(2 * features, hidden),
+            nn.LayerNorm(hidden),
+            nn.GELU(),
+            nn.Identity(),  # Li's dropout, off
+            nn.Linear(hidden, hidden),
+            nn.LayerNorm(hidden),
+            nn.GELU(),
+            nn.Identity(),
+            nn.Linear(hidden, tokens * 4096),
+        )
+        linears = [m for m in self.mlp if isinstance(m, nn.Linear)]
+        for layer in linears:
+            nn.init.normal_(layer.weight, std=0.001 if layer is linears[-1] else 0.02)
+            nn.init.zeros_(layer.bias)
+
+    def forward(self, scalar: torch.Tensor) -> torch.Tensor:
+        with torch.autocast(scalar.device.type, enabled=False):  # in bf16 it produced NaNs (Li, 2026-09-05)
+            lo, hi = self.ranges_min, self.ranges_max
+            x = ((scalar.float() - lo) / (hi - lo + 1e-8)).clamp(0, 1)
+            return self.mlp(self.fourier(x).to(self.mlp[0].weight.dtype)).view(len(scalar), self.tokens, -1)
+
+
 class ScalarTokens(nn.Module):
     """Li's conditioning, one embedding per input: scaled to [0, 1] over its range -> 64 Fourier features -> its own
     MLP -> `tokens` tokens of width 4096; concatenated, they replace the text. Wan's cross-attention has no key
@@ -43,13 +88,7 @@ class ScalarTokens(nn.Module):
     def __init__(self, tokens: int, ranges: dict[str, tuple[float, float]]):
         super().__init__()
 
-        def embedding(name: str) -> ScalarEmbedding:
-            config = ScalarConditioningConfig(
-                enabled=True, scalar_names=[name], scalar_ranges={name: ranges[name]}, num_tokens_per_scalar=tokens
-            )
-            return ScalarEmbedding(config)
-
-        self.embed, *rest = (embedding(n) for n in ranges)
+        self.embed, *rest = (ScalarEmbedding(r, tokens) for r in ranges.values())
         self.rest = nn.ModuleList(rest)
 
     def forward(self, condition: torch.Tensor) -> torch.Tensor:

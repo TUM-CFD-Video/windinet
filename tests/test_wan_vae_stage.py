@@ -21,7 +21,6 @@ from windinet.experiment.runs import run_dataset, write_config, write_index
 from windinet.field_adapter import FieldAdapter, GroupedAdapter, load_adapter
 from windinet.field_adapter.bijections import PreNorm
 from windinet.field_adapter.grouping import shared_vector_stats
-from windinet.losses import vrms_per_channel
 from windinet.wan.corrector.config import CorrectorStageConfig
 from windinet.wan.dit.config import DitStageConfig
 from windinet.wan.vae.config import LossConfig, VaeStageConfig
@@ -174,12 +173,6 @@ def test_kl_off_keeps_the_mean_latents_and_on_trains_the_encoder(tmp_path):
     assert torch.autograd.grad(on["kl"], vae.vae.encoder.conv_in.weight)[0].abs().sum() > 0
     with pytest.raises(ValueError, match="loss.kl"):
         VaeStageConfig(name="x", description="x", data={"h5_path": "x", "stats_json": "x"}, loss={"kl": 1e-3})
-
-
-def test_vrmse_equals_the_ltx_baselines_metric():
-    x, x_hat = torch.rand(7, 4, 8, 8), torch.rand(7, 4, 8, 8)
-    his = vrms_per_channel(x_hat.movedim(0, 1)[None], x.movedim(0, 1)[None])  # his layout: [B, C, T, H, W]
-    assert torch.allclose(vrmse(x_hat, x), his, atol=1e-6)
 
 
 def test_physics_metrics_known_answers():

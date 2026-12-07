@@ -3,18 +3,22 @@
 from __future__ import annotations
 
 import json
+import os
 import random
+import time
 from collections import defaultdict
 from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import TypeVar
 
 import h5py
 import numpy as np
 import torch
+from torch.utils.data import Dataset
 
 from windinet.data.specs import EULERMQ, Spec
-from windinet.training.shockwave_data import ShockWaveDataset
 
+T = TypeVar("T")
 SYMMETRIES = 8  # D4: symmetries of the equations and the open boundaries of both datasets, `symmetry`
 ALIGN = 8  # the Wan VAE's spatial downsampling: crops on this grid keep the full frame's latent grid
 
@@ -84,13 +88,35 @@ def splits(
     return {"train": (h5_path, train), "val": (h5_path, held_out), "test": (h5_path, held_out)}
 
 
+def retry(attempt: Callable[[], T], errors: type[Exception], before_retry: Callable[[], None] = lambda: None) -> T:
+    """attempt(), up to 8 times on `errors`: many ranks on a network file system fail transiently. Backoff with
+    jitter, so ranks that collided do not retry in lockstep."""
+    for n in range(8):
+        try:
+            return attempt()
+        except errors:
+            if n == 7:
+                raise
+            base = 0.5 * 2**n
+            time.sleep(base + random.uniform(0, base))
+            before_retry()
+    raise AssertionError("unreachable")
+
+
+def open_h5(path: Path) -> h5py.File:
+    """Read-only, retried. The sims of a train.h5 are external links into files next to it; HDF5_EXT_PREFIX resolves
+    them there, not from the cwd."""
+    os.environ["HDF5_EXT_PREFIX"] = str(path.parent)
+    return retry(lambda: h5py.File(path, "r", locking=False), OSError)
+
+
 def read_field(group: h5py.Group, name: str, frames) -> np.ndarray:
     """A stored field; log_<f> as ln of the stored f, in float64 before the cast."""
     x = group[name.removeprefix("log_")][frames, 0]
     return np.log(x) if name.startswith("log_") else x
 
 
-class FrameSampler(ShockWaveDataset):
+class FrameSampler(Dataset):
     """One item = `frames_per_item` frames of one simulation, fields [k, C, H, W] in `spec.fields` order and physical
     units, plus its scalars [S].
 
@@ -113,7 +139,10 @@ class FrameSampler(ShockWaveDataset):
         spec: Spec,
         dense: bool = False,
     ):
-        super().__init__(h5_path)
+        self.file = None  # opened on first use, so every DataLoader worker has its own handle
+        self.h5_path = Path(h5_path)
+        if not self.h5_path.is_file():
+            raise FileNotFoundError(self.h5_path)
         self.ids = list(ids)
         self.k = frames_per_item
         self.seed = seed
@@ -123,10 +152,37 @@ class FrameSampler(ShockWaveDataset):
         self.spec = spec
         self.dense = dense
 
+    def __len__(self) -> int:
+        return len(self.ids)
+
+    def __del__(self):
+        if self.file is not None:
+            self.file.close()
+
+    def group(self, sid: str) -> h5py.Group:
+        """The HDF5 group of sim `sid`; a failed lookup reopens the file and retries."""
+        if self.file is None:
+            self._open()
+        return retry(lambda: self.file[sid], KeyError, self._reopen)
+
+    def _open(self) -> None:
+        """First open, staggered by rank; then one sim per external file, so those files open now and not scattered
+        through training."""
+        time.sleep(0.3 * int(os.environ.get("RANK", os.environ.get("LOCAL_RANK", "0"))))
+        self.file = open_h5(self.h5_path)
+        targets = {}
+        for sid in self.ids:
+            targets.setdefault(getattr(self.file.get(sid, getlink=True), "filename", None), sid)
+        for sid in targets.values():
+            self.group(sid)
+
+    def _reopen(self) -> None:
+        self.file.close()
+        self.file = open_h5(self.h5_path)
+
     def __getitem__(self, idx: int) -> tuple[torch.Tensor, torch.Tensor]:
-        self._init_file()
         sid = self.ids[idx]
-        group = self._get_group(sid)
+        group = self.group(sid)
         n_frames = group[self.spec.fields[0].removeprefix("log_")].shape[0]
         if self.k is None:  # the whole trajectory, every stride-th frame, 4k + 1 of them (what Wan's VAE takes)
             strided = range(0, n_frames, self.stride)
@@ -149,14 +205,12 @@ class FrameSampler(ShockWaveDataset):
 
     def read(self, idx: int, frames: list[int]) -> torch.Tensor:
         """Fields [len(frames), C, H, W] of sim idx at these (increasing) frames, physical units."""
-        self._init_file()
-        group = self._get_group(self.ids[idx])
+        group = self.group(self.ids[idx])
         return torch.from_numpy(np.stack([read_field(group, n, frames) for n in self.spec.fields], axis=1)).float()
 
     def variance(self, idx: int) -> torch.Tensor:
         """Population variance per field of sim idx over all its stored frames, float64. [C]"""
-        self._init_file()
-        group = self._get_group(self.ids[idx])
+        group = self.group(self.ids[idx])
         return torch.tensor([read_field(group, n, slice(None)).astype(np.float64).var() for n in self.spec.fields])
 
 

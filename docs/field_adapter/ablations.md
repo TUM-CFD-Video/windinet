@@ -121,7 +121,7 @@ not fit, and the gradient is unchanged (relative difference 1e-8).
 ## 7. Fine-tuning the Wan VAE behind the fixed adapter
 
 Adapter fixed (`wan_pairs_h1_50`, trained with the same loss). Recipe copied from
-chapter 6 (`configs/finetune_vae/finetune_vae_ch6_*_256res.yaml`): AdamW, peak 5e-5,
+chapter 6 (`configs/finetune_vae/finetune_vae_ch6_*_256res.yaml` on main): AdamW, peak 5e-5,
 1 % linear warm-up, cosine to 1e-6, grad clip 5, RMSE + 50 H1, 16 frames per update.
 Differences: fp32 (no bf16 on the 2080 Ti), activation checkpointing by hand, no SSIM,
 single frames, 120 updates on the 400 test-shard sims instead of 20 epochs on train.h5.

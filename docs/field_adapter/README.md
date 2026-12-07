@@ -12,7 +12,7 @@ pip install -e .
 ```
 
 - Data: `euler_mq_dataset/256x256_ds/{train,test}.h5` (not in git; a symlink to the dataset outside the repo).
-  Channel statistics are committed (`results/field_adapter/00_stats/`); recompute with `scripts/compute_channel_stats.py`.
+  Channel statistics are committed (`results/field_adapter/00_stats/`); recompute with `scripts/wan/field_stats.py`.
 - The Fréchet latent diagnostic (natural-video reference) is no longer in the code; its numbers in ablations.md
   are in the run folders' metrics.json, the last code with it is commit 2c65a29.
 - Wan weights come from the HF cache (`Wan-AI/Wan2.1-T2V-1.3B-Diffusers`, VAE only, 500 MB).

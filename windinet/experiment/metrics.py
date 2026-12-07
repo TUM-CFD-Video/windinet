@@ -4,7 +4,9 @@ per frame), relative gradient error (H1), The Well's binned spectral error and S
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 
+import ptwt
 import torch
 import torch.nn.functional as F
 
@@ -22,15 +24,56 @@ def vrmse(x_hat: torch.Tensor, x: torch.Tensor, var: torch.Tensor | None = None,
     return ((x_hat - x).square().mean(dims) / (var + eps)).sqrt()
 
 
+def first_differences(x: torch.Tensor) -> tuple[torch.Tensor, ...]:
+    """Forward differences along H and W between real cells (no padding)."""
+    return x[..., 1:, :] - x[..., :-1, :], x[..., :, 1:] - x[..., :, :-1]
+
+
 def h1(x_hat: torch.Tensor, x: torch.Tensor, eps: float = 1e-8) -> torch.Tensor:
     """Relative gradient error per field, sqrt(sum |d(x_hat - x)|^2 / sum |dx|^2) with forward differences: the VRMSE
     of the gradient (1 = a flat prediction). [C]."""
+    grads_hat, grads = first_differences(x_hat), first_differences(x)
+    num = sum((a - b).square().sum((0, 2, 3)) for a, b in zip(grads_hat, grads, strict=True))
+    return (num / (sum(g.square().sum((0, 2, 3)) for g in grads) + eps)).sqrt()
 
-    def grads(t: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
-        return t[..., 1:, :] - t[..., :-1, :], t[..., :, 1:] - t[..., :, :-1]
 
-    num = sum((a - b).square().sum((0, 2, 3)) for a, b in zip(grads(x_hat), grads(x), strict=True))
-    return (num / (sum(g.square().sum((0, 2, 3)) for g in grads(x)) + eps)).sqrt()
+def hessian(x: torch.Tensor) -> tuple[torch.Tensor, ...]:
+    """Second differences d_hh, d_ww and the mixed d_hw twice: their squares sum to the Hessian's Frobenius norm."""
+    d_hh = x[..., 2:, :] - 2 * x[..., 1:-1, :] + x[..., :-2, :]
+    d_ww = x[..., :, 2:] - 2 * x[..., :, 1:-1] + x[..., :, :-2]
+    d_hw = x[..., 1:, 1:] - x[..., 1:, :-1] - x[..., :-1, 1:] + x[..., :-1, :-1]
+    return d_hh, d_ww, d_hw, d_hw
+
+
+def seminorm(
+    derivatives: Callable[[torch.Tensor], tuple[torch.Tensor, ...]], x_hat: torch.Tensor, x: torch.Tensor
+) -> torch.Tensor:
+    """cfd_bench's relative seminorm error per field of [N, C, H, W], each squared derivative averaged over its own
+    cells. [C]."""
+    dims = (0, 2, 3)
+    error = sum(d.square().mean(dims) for d in derivatives(x_hat - x))
+    norm = sum(d.square().mean(dims) for d in derivatives(x))
+    return (error / (norm + 1e-8)).sqrt()
+
+
+def mlw(x_hat: torch.Tensor, x: torch.Tensor, beta: float = 10.0, eps: float = 1e-6) -> torch.Tensor:
+    """cfd_bench's multi-level wavelet loss (db2) of [N, C, H, W]: per level and band the mean
+    |log2 |c_hat| - log2 |c|| of the detail coefficients, summed; over space (each frame and field an image) plus beta
+    times over time (each pixel and field a series)."""
+
+    def gap(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+        return ((a.abs() + eps).log2() - (b.abs() + eps).log2()).abs()
+
+    spatial = 0
+    levels_hat, levels = (ptwt.wavedec2(t.flatten(0, 1), "db2")[1:] for t in (x_hat, x))
+    for bands_hat, bands in zip(levels_hat, levels, strict=True):
+        spatial += sum(gap(a, b).mean() for a, b in zip(bands_hat, bands, strict=True))
+    per_chunk = []  # chunks of series: one wavedec over 65535 or more exceeds the GPU grid limit
+    for p, q in zip(x_hat.flatten(1).T.split(32768), x.flatten(1).T.split(32768), strict=True):
+        detail_hat, detail = (ptwt.wavedec(t, "db2")[1:] for t in (p, q))
+        per_chunk.append([gap(a, b) for a, b in zip(detail_hat, detail, strict=True)])
+    temporal = sum(torch.cat(level).mean() for level in zip(*per_chunk, strict=True))
+    return spatial + beta * temporal
 
 
 def _wavenumbers(x: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
@@ -80,9 +123,16 @@ def power(x_hat: torch.Tensor, x: torch.Tensor, eps: float = 1e-8) -> torch.Tens
     return torch.stack([log_ratio[:, band == b].mean(1).exp() for b in range(3)], 1)
 
 
-def ssim(x_hat: torch.Tensor, x: torch.Tensor, window: int = 11, sigma: float = 1.5) -> torch.Tensor:
+def ssim(
+    x_hat: torch.Tensor,
+    x: torch.Tensor,
+    window: int = 11,
+    sigma: float = 1.5,
+    span: float | None = None,
+    eps: float = 0.0,
+) -> torch.Tensor:
     """SSIM per field (Wang et al.: Gaussian window, C1 = (0.01 L)^2, C2 = (0.03 L)^2), L the truth's range over the
-    trajectory; mean over frames and window positions. [C]."""
+    trajectory or `span`; mean over frames and window positions. `eps`: added to the denominator. [C]."""
     c = x.shape[1]
     g = torch.exp(-((torch.arange(window, device=x.device) - window // 2) ** 2) / (2 * sigma**2))
     g = g / g.sum()
@@ -93,9 +143,10 @@ def ssim(x_hat: torch.Tensor, x: torch.Tensor, window: int = 11, sigma: float = 
 
     mu_hat, mu = blur(x_hat), blur(x)
     var_hat, var, cov = blur(x_hat * x_hat) - mu_hat**2, blur(x * x) - mu**2, blur(x_hat * x) - mu_hat * mu
-    span = (x.amax((0, 2, 3)) - x.amin((0, 2, 3)))[:, None, None] + 1e-8
+    if span is None:
+        span = (x.amax((0, 2, 3)) - x.amin((0, 2, 3)))[:, None, None] + 1e-8
     c1, c2 = (0.01 * span) ** 2, (0.03 * span) ** 2
-    s = (2 * mu_hat * mu + c1) * (2 * cov + c2) / ((mu_hat**2 + mu**2 + c1) * (var_hat + var + c2))
+    s = (2 * mu_hat * mu + c1) * (2 * cov + c2) / ((mu_hat**2 + mu**2 + c1) * (var_hat + var + c2) + eps)
     return s.mean((0, 2, 3))
 
 

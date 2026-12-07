@@ -6,8 +6,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
-from windinet.training.shockwave_data import parse_gamma
-
 
 @dataclass(frozen=True)
 class Display:
@@ -68,7 +66,7 @@ EULERMQ = Spec(
     groups=(("density", "pressure"), ("momentum_x", "momentum_y")),
     log_fields=frozenset({"density", "pressure"}),
     shared_vector_scale=False,
-    scalars=lambda sid: {"gamma": parse_gamma(sid)},
+    scalars=lambda sid: {"gamma": float(sid.split("gamma")[1])},  # id like 0000_gamma1.22
     ranges={"gamma": (1.0, 2.0)},  # with margin around the data (1.13-1.76); every eulermq run used it
     val_per_cell=0,
     uniform_start=False,
