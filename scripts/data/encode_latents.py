@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Encode every simulation with a VAE-stage run's adapter and Wan encoder(s): the DiT stage's training data.
 
-    torchrun --standalone --nproc_per_node=8 scripts/wan/encode_latents.py configs/wan/vae.yaml \
+    torchrun --standalone --nproc_per_node=8 scripts/data/encode_latents.py configs/wan/vae.yaml \
         --load results/wan/eulermq/vae/res256/rgb3/adapter --out $WINDINET_WORK/latents/rgb3
 
 Takes the VAE-stage YAML for the data files and the split, the adapter and the fine-tuned VAE(s) from `--load`. Writes

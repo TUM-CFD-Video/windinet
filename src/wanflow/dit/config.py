@@ -12,7 +12,7 @@ from wanflow.vae.config import DataConfig, _Base, _Stage
 
 
 class EncodeConfig(_Base):
-    """scripts/wan/encode_latents.py: every simulation of every split through adapter + encoder, once."""
+    """scripts/data/encode_latents.py: every simulation of every split through adapter + encoder, once."""
 
     data: DataConfig
     load: str = Field(
@@ -29,7 +29,7 @@ class EncodeConfig(_Base):
 
 
 class SampleConfig(_Base):
-    """scripts/wan/sample_dit.py: one video from the pretrained or a fine-tuned Wan DiT, text-conditioned."""
+    """scripts/eval/sample_dit.py: one video from the pretrained or a fine-tuned Wan DiT, text-conditioned."""
 
     name: str = Field(description="short run name: the results folder")
     description: str = Field(min_length=1, description="one sentence: what this sample shows")
@@ -111,7 +111,7 @@ class CondConfig(_Base):
 
 
 class LatentConfig(_Base):
-    dir: str = Field(description="latent folder written by scripts/wan/encode_latents.py")
+    dir: str = Field(description="latent folder written by scripts/data/encode_latents.py")
     frames: int | None = Field(
         default=None, description="latent frames per sample (the first n); None = whole trajectories (26)"
     )
@@ -217,7 +217,7 @@ class DitTrainConfig(_Base):
         "normalised to mean 1 like late_weight: fronts and vortices count more; 0 = all equal",
     )
     detail_masks: str | None = Field(
-        default=None, description="folder of per-sim detail shares [F', h, w] (scripts/wan/detail_masks.py)"
+        default=None, description="folder of per-sim detail shares [F', h, w] (scripts/data/detail_masks.py)"
     )
     sim_weights: str | None = Field(
         default=None,

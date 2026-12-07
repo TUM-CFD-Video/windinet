@@ -10,7 +10,7 @@
 #SBATCH --output=logs/lc/%x_%j.log
 # Any command on JUPITER, 30 min by default. Always a full node: JUPITER bills node hours, not GPU hours,
 # so a single-GPU script costs the same as four. From the repo root, windinet env active:
-#   sbatch jobs/jupiter/lc/run.sbatch python scripts/wan/train_vae.py configs/wan/vae.yaml \
+#   sbatch jobs/jupiter/lc/run.sbatch python scripts/train/train_vae.py configs/wan/vae.yaml \
 #       --name <run> --desc "<what it tests>"
 #   sbatch --time=02:00:00 --job-name=lc_x jobs/jupiter/lc/run.sbatch <command>
 set -euo pipefail

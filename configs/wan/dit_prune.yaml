@@ -1,7 +1,7 @@
 # Pruned students of res256/pairs/unrolled/unrolled2 (docs/wan/dit_pruning.md): the teacher's weights cut at load time
 # (prune.*, chosen and refit on calibration states of our train sims), then recovered with the teacher's unrolled
 # recipe plus distillation from the frozen teacher. Everything else comes from the teacher's config.yaml. Arms:
-#   torchrun --standalone --nproc_per_node=8 scripts/wan/train_dit.py configs/wan/dit_prune.yaml \
+#   torchrun --standalone --nproc_per_node=8 scripts/train/train_dit.py configs/wan/dit_prune.yaml \
 #       --set prune.depth=14 --name res256/pairs/pruned/<arm> --desc "..."
 extends: load
 load: results/wan/eulermq/dit/res256/pairs/unrolled/unrolled2

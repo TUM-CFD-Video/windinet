@@ -14,8 +14,9 @@ FRAMES, SIZE = 9, 8
 
 
 def load_script(name: str):
-    """scripts/wan/<name>.py as a module, registered so a process pool can pickle its functions."""
-    spec = importlib.util.spec_from_file_location(name, Path(__file__).parents[1] / f"scripts/wan/{name}.py")
+    """scripts/<group>/<name>.py as a module, registered so a process pool can pickle its functions."""
+    (path,) = (Path(__file__).parents[1] / "scripts").glob(f"*/{name}.py")
+    spec = importlib.util.spec_from_file_location(name, path)
     module = sys.modules[name] = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module

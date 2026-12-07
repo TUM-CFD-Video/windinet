@@ -1,4 +1,4 @@
-"""The DiT stage's data: the latents written by scripts/wan/encode_latents.py, one file per simulation."""
+"""The DiT stage's data: the latents written by scripts/data/encode_latents.py, one file per simulation."""
 
 from __future__ import annotations
 

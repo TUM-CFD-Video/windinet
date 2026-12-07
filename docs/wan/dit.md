@@ -102,7 +102,7 @@ learned_noise − fixed_noise = −0.0017 [−0.0024, −0.0009].
 Learning the shared noise gives the only gain, 0.004 below `cont`.
 `late_hard` reads its sim weights from `temp/sim_weights_unrolled2.json`, which is gitignored.
 `detail5` reads its masks from `/scratch/project_465003416/lc_work/detail_masks/lohner0.2_q1`, written by
-`scripts/wan/detail_masks.py`.
+`scripts/data/detail_masks.py`.
 
 ## Pruned students (res256, from unrolled/unrolled2)
 

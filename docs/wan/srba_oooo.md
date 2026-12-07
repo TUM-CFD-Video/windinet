@@ -11,7 +11,7 @@ Shock-bubble interaction runs at 256×256, data under `datasets/srba_oooo`, sett
 | `train.h5` | 240 sims, 16 per cell; 30 of them validation, 2 per cell, seed 42 |
 | `test.h5` | 60 sims, 4 per cell |
 | fields | pressure p, velocityX u, velocityY v, log density ln ρ (= ln of the stored density) |
-| statistics | `results/wan/srba_oooo/stats/train_256.json`, `scripts/wan/field_stats.py` on all 240 train sims |
+| statistics | `results/wan/srba_oooo/stats/train_256.json`, `scripts/data/field_stats.py` on all 240 train sims |
 
 The statistics equal the provider's global statistics to machine precision.
 The field is uniform until the shock arrives, so a sample from that phase has almost no variance.

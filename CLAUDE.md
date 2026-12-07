@@ -9,7 +9,7 @@ stages) on branch `dev-lars/main`. This file is Lars's.
   and the history before the removal keep it.
 - Layout: `field_adapter` is the field-to-RGB map only; `wan` one subpackage per stage
   (`wan/vae`, `wan/dit`: model wrapper, config schema, loss and evaluation) plus the shared figures and weight files; `data` dataset access and splits; `experiment` run bookkeeping
-  (config overrides, provenance, index, lr schedule, metrics). One script per stage in `scripts/wan`, one schema per script.
+  (config overrides, provenance, index, lr schedule, metrics). Scripts in `scripts/{train,data,eval}`, one schema per script.
 - Weihao's thesis (the LTX baseline we compare against) is `docs/references/weihao_li_master_thesis_2026.pdf`.
 - One branch, `dev-lars/main`. It is never merged into `main`, and `main` is no longer merged into it.
 
@@ -38,7 +38,7 @@ stages) on branch `dev-lars/main`. This file is Lars's.
 
 - Every run needs `--name` (the results folder) and `--desc` (one sentence on what it tests). The script
   writes `config.yaml`, `metrics.json` with provenance, figures and `adapter.pt`; `vae.pt` is not in git.
-- The `README.md` index of a results folder is generated (`scripts/wan/index_runs.py`); do not edit.
+- The `README.md` index of a results folder is generated (`scripts/eval/index_runs.py`); do not edit.
 - A run folder stays only if a number in a document under `docs/` comes from it; every table there has a `run`
   column. Unused runs are deleted. New VAE-stage runs go to `results/wan/<dataset>/vae`; `results/field_adapter` is the
   finished adapter study.

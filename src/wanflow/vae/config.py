@@ -35,7 +35,7 @@ class DataConfig(_Base):
     test_h5: str | None = Field(
         default=None, description="separate test file; the training file is then split into train + val"
     )
-    stats_json: str = Field(description="field means, stds and ranges (scripts/wan/field_stats.py)")
+    stats_json: str = Field(description="field means, stds and ranges (scripts/data/field_stats.py)")
     val_sims: int = Field(
         default=500, description="with test_h5, eulermq: sims held out of the training file for validation"
     )
@@ -137,7 +137,7 @@ class AdapterConfig(_Base):
     )
     change_stats: str | None = Field(
         default=None,
-        description="stats JSON of the change between the frames used (scripts/wan/field_stats.py --stride = "
+        description="stats JSON of the change between the frames used (scripts/data/field_stats.py --stride = "
         "data.frame_stride); set: each clip's first frame passes the adapter as a state, every later frame as its "
         "change from the one before through a second adapter on these stats, and the decoded changes are summed back "
         "to states; None = states",

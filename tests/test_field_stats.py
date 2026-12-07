@@ -1,4 +1,4 @@
-"""scripts/wan/field_stats.py against numpy on tiny synthetic files."""
+"""scripts/data/field_stats.py against numpy on tiny synthetic files."""
 
 import json
 from pathlib import Path

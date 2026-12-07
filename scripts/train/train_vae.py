@@ -7,8 +7,8 @@
 train.steps=0 evaluates an init (or load=<run folder>) without training.
 
 Usage:
-    python scripts/wan/train_vae.py configs/wan/vae.yaml --name pairs_joint --desc "..." --set train.steps=1000
-    torchrun --standalone --nproc_per_node=8 scripts/wan/train_vae.py ...   # one process per GPU, same config:
+    python scripts/train/train_vae.py configs/wan/vae.yaml --name pairs_joint --desc "..." --set train.steps=1000
+    torchrun --standalone --nproc_per_node=8 scripts/train/train_vae.py ...   # one process per GPU, same config:
     train.batch_sims is the global batch, split over the ranks; evaluation is sharded; rank 0 logs and writes.
 Every run needs a name and a one-sentence description. Writes
 <results_dir>/<name>/{config.yaml, metrics.json, panel.png, curves.png, adapter.pt[, vae.pt]}, the test videos (the

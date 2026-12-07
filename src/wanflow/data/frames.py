@@ -269,5 +269,5 @@ def endless(loader):
 
 
 def load_field_stats(stats_json: str | Path) -> dict[str, dict]:
-    """scripts/wan/field_stats.py output: {field or log_field: {mean, std, min, max, ...}}."""
+    """scripts/data/field_stats.py output: {field or log_field: {mean, std, min, max, ...}}."""
     return json.loads(Path(stats_json).read_text())["data_normalization_stats"]

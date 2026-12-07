@@ -12,7 +12,7 @@ pip install -e .
 ```
 
 - Data: `euler_mq_dataset/256x256_ds/{train,test}.h5` (not in git; a symlink to the dataset outside the repo).
-  Channel statistics are committed (`results/field_adapter/00_stats/`); recompute with `scripts/wan/field_stats.py`.
+  Channel statistics are committed (`results/field_adapter/00_stats/`); recompute with `scripts/data/field_stats.py`.
 - The Fréchet latent diagnostic (natural-video reference) is no longer in the code; its numbers in ablations.md
   are in the run folders' metrics.json, the last code with it is commit 2c65a29.
 - Wan weights come from the HF cache (`Wan-AI/Wan2.1-T2V-1.3B-Diffusers`, VAE only, 500 MB).
@@ -22,14 +22,14 @@ pip install -e .
 
 ```bash
 # adapter and decoder jointly, LTX protocol (configs/wan/vae.yaml); on an 11 GB card add --set train.micro_batch=1
-python scripts/wan/train_vae.py configs/wan/vae.yaml --name pairs_joint --desc "pairs, joint, 1000 updates"
+python scripts/train/train_vae.py configs/wan/vae.yaml --name pairs_joint --desc "pairs, joint, 1000 updates"
 
 # evaluate a saved adapter on the frozen VAE without training
-python scripts/wan/train_vae.py configs/wan/vae.yaml --name eval --desc "..." --set train.steps=0 \
+python scripts/train/train_vae.py configs/wan/vae.yaml --name eval --desc "..." --set train.steps=0 \
     --set load=results/wan/eulermq/vae/res256/pairs/adapter
 
 # reproduce any run from its own config
-python scripts/wan/train_vae.py results/wan/eulermq/vae/res256/pairs/two_stage_joint/config.yaml --name repro --overwrite
+python scripts/train/train_vae.py results/wan/eulermq/vae/res256/pairs/two_stage_joint/config.yaml --name repro --overwrite
 
 # the first LUMI baselines: six runs on one node, one GPU each
 sbatch --time=05:00:00 --partition=small-g jobs/lumi/lc/run.sbatch bash jobs/lc/one_per_gpu.sh jobs/lc/vae_baselines.txt
@@ -45,6 +45,6 @@ is not overwritten without `--overwrite`.
 field on the validation clips; `final`: VRMSE per field on every test simulation's whole trajectory, the LTX
 baseline's metric; loss curve, provenance: commit, command, versions, GPU, wall time),
 `panel.png`, `curves.png`, `adapter.pt` (in git) and, for VAE fine-tunes, `vae.pt` (280 to 485 MB, not in git).
-The folder's `README.md` index is regenerated after each run (`scripts/wan/index_runs.py`).
+The folder's `README.md` index is regenerated after each run (`scripts/eval/index_runs.py`).
 
 Tests: `pytest tests/test_vae.py`.

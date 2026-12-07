@@ -1,4 +1,4 @@
-"""The corrector stage's data: decoded Wan rollouts (scripts/wan/decode_rollouts.py) beside the simulations."""
+"""The corrector stage's data: decoded Wan rollouts (scripts/data/decode_rollouts.py) beside the simulations."""
 
 from __future__ import annotations
 

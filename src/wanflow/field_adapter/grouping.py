@@ -31,7 +31,7 @@ def group_tag(i: int) -> str:
 def _norm_args(names: list[str], stats: dict[str, dict], log: set[str] | frozenset[str]) -> dict:
     keys = [f"log_{n}" if n in log else n for n in names]
     if missing := [k for k in keys if k not in stats]:
-        raise KeyError(f"stats_json has no {', '.join(missing)}: recompute it with scripts/wan/field_stats.py")
+        raise KeyError(f"stats_json has no {', '.join(missing)}: recompute it with scripts/data/field_stats.py")
     return {
         "mean": [stats[k]["mean"] for k in keys],
         "std": [stats[k]["std"] for k in keys],
