@@ -30,4 +30,4 @@ docs/                     wan/, field_adapter/, video_spec.md, references/
 tests/                    pytest
 ```
 
-Results and findings: `docs/wan/` and `docs/field_adapter/`. Rules and cluster setup: `CLAUDE.md`.
+Results and findings: `docs/experiments.md` (entry page), `docs/vae/`, `docs/dit/`, `docs/srba_oooo.md` and `docs/field_adapter/`. Rules and cluster setup: `CLAUDE.md`.

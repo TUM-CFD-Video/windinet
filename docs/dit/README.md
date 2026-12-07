@@ -3,7 +3,7 @@
 Test VRMSE (mean over fields, physical units) on 500 test sims; `run` is the folder under `results/wan/eulermq/dit/`.
 **v2** = protocol v2: scored from frame 10, per-sim noise seeds, cfd_bench beside it (`bench`), paired CIs between
 runs. **v1** = the older scoring from frame 0 with one shared seed: about 0.02 lower than v2 for the same model,
-comparable only within its own table. Sampling settings: [dit_sampling.md](dit_sampling.md).
+comparable only within its own table. Sampling settings: [sampling.md](sampling.md).
 
 ## Zero-shot and rgb3 (res256)
 
@@ -69,7 +69,7 @@ forcing one-shot 0.276, chunks of 4 = 0.271 for history noise 0 to 0.1 (`*/chunk
 | res256/pairs/pixel_loss/v2_front | v2_pixel + front-distance term | 0.253 | 0.235 | 0.374 | 7.60 px |
 
 Paired: v2_pixel − stage3_d4/v2 = −0.0034*, v2_front − v2_pixel = +0.0024*. Notes:
-[notes_pixel_loss.md](notes_pixel_loss.md).
+[pixel_loss.md](pixel_loss.md).
 
 ## Unrolled training (res256, from stage4/d4_lr1e-5)
 
@@ -106,7 +106,7 @@ Learning the shared noise gives the only gain, 0.004 below `cont`.
 
 ## Pruned students (res256, from unrolled/unrolled2)
 
-At most half the teacher's 1419 M parameters, cut and distilled: [dit_pruning.md](dit_pruning.md).
+At most half the teacher's 1419 M parameters, cut and distilled: [pruning.md](pruning.md).
 
 | run | what | params | v2, 2 steps | bench | LDE | front shift |
 |---|---|---|---|---|---|---|

@@ -106,4 +106,4 @@ Decoders for the DiT line, the 512 data and rollouts, and the other image layout
 | res256/singles/decoders/median | eval-only: per-sim median of singles/decoders (mean 0.052) | 0.034 |
 
 The `*/diag` folders under `rollouts/` re-evaluate init, l1_gdl and rmse_h1 for the newer metrics (same VRMSE).
-Four fields in one image lose to two images of two fields (0.16–0.20 against 0.07–0.09); details in [vae_quad.md](vae_quad.md).
+Four fields in one image lose to two images of two fields (0.16–0.20 against 0.07–0.09); details in [quad.md](quad.md).

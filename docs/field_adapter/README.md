@@ -3,7 +3,7 @@
 A 14-parameter per-pixel map from the Euler fields (ρ, m_x, m_y, p) to one or two RGB images, so the Wan 2.1 VAE
 can carry CFD fields; optionally the VAE decoder is fine-tuned behind it. Findings of the adapter study:
 [ablations.md](ablations.md), runs in the [field_adapter index](../../results/field_adapter/20_wan_roundtrip/README.md).
-VAE baselines on the LTX protocol (train.h5 / test.h5, whole-trajectory VRMSE): [docs/wan/vae_baselines.md](../wan/vae_baselines.md), runs in [results/wan/eulermq/vae](../../results/wan/eulermq/vae/README.md).
+VAE baselines on the LTX protocol (train.h5 / test.h5, whole-trajectory VRMSE): [docs/vae/baselines.md](../vae/baselines.md), runs in [results/wan/eulermq/vae](../../results/wan/eulermq/vae/README.md).
 
 ## Setup
 

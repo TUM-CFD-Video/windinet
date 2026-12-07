@@ -367,7 +367,7 @@ Reading:
 - Our rollouts are therefore under-dispersed.
 - LoLA cost 20.9 node h against our 29.6.
 - Caveat: LoLA's sampler was chosen on validation among 4 settings and its checkpoints by validation VRMSE; ours uses
-  the last weights at 5 steps, eta 1, chosen on eulermq (`docs/wan/dit_sampling.md`), not on srba validation.
+  the last weights at 5 steps, eta 1, chosen on eulermq (`docs/dit/sampling.md`), not on srba validation.
 - Caveat: the scored frames differ (stride 2 to frame 96 vs stride 4 to frame 100).
 - Caveat: LoLA's matched-frame number (0.084) has no counterpart on our side.
 - Caveat: LoLA was fine-tuned with fewer updates than the paper's from-scratch schedule: autoencoder 30000 against
