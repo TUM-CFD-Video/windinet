@@ -11,23 +11,34 @@ Wan 2.1 (VAE and DiT) as a surrogate for compressible-flow simulations: euler_mq
 `docs/references/weihao_li_master_thesis_2026.pdf`.
 
 ```bash
-pip install -e .
+pip install -e .                 # the package is src/wanflow; without installing: PYTHONPATH=src
 python scripts/train/train_vae.py configs/srba_oooo/vae.yaml --name <run> --desc "<what it tests>"
+pytest tests
 ```
+
+On LUMI the code runs in a container: `source jobs/lumi/lc/env.sh; "${RUN[@]}" python ...` (sets PYTHONPATH).
 
 ## Layout
 
 ```
-src/wanflow/field_adapter/   fields to RGB images and back
-src/wanflow/wan/             vae/, dit/, corrector/: one subpackage per stage; shared figures and weight files
-src/wanflow/data/            dataset specs, splits, frame samplers
-src/wanflow/experiment/      configs, provenance, run index, lr schedule, metrics
-scripts/{train,data,eval}/ one script per stage, data step or evaluation
-configs/                  YAML per stage, configs/<dataset>/ per dataset
+src/wanflow/             the package
+  data/                  specs, HDF5 reader, splits, FrameDataset, symmetries and crops, detail masks, DataConfig
+  field_adapter/         fields to RGB images and back
+  experiment/            config loading, provenance and weight files, run index, logs, lr schedule
+  vae/ dit/ corrector/   one subpackage per stage: config, model, loss, evaluation; dit/compress: pruning, distillation
+  distributed.py metrics.py benchmark.py video.py figures.py
+scripts/train/           train_vae, train_dit, train_corrector
+scripts/data/            field stats, latent encoding, rollout decoding, detail masks
+scripts/eval/            sampling, results index
+configs/                 YAML per stage; configs/<dataset>/ per dataset
 jobs/lc, jobs/lumi/lc, jobs/jupiter/lc   run lists and Slurm launchers
-results/                  run folders (config, metrics, figures, adapter weights)
-docs/                     wan/, field_adapter/, video_spec.md, references/
-tests/                    pytest
+results/                 run folders (config, metrics, figures, adapter weights)
+docs/                    experiments.md (entry), vae/, dit/, srba_oooo.md, field_adapter/, video_spec.md, references/
+tests/                   pytest
 ```
 
-Results and findings: `docs/experiments.md` (entry page), `docs/vae/`, `docs/dit/`, `docs/srba_oooo.md` and `docs/field_adapter/`. Rules and cluster setup: `CLAUDE.md`.
+Wan-specific code lives only in `vae/`, `dit/`, `corrector/` and `REPO` (`src/wanflow/__init__.py`); the rest is
+backbone-neutral.
+
+Results and findings: `docs/experiments.md` (entry page), `docs/vae/`, `docs/dit/`, `docs/srba_oooo.md` and
+`docs/field_adapter/`. Rules and cluster setup: `CLAUDE.md`.

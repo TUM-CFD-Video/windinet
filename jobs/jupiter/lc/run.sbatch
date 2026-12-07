@@ -13,6 +13,7 @@
 #   sbatch jobs/jupiter/lc/run.sbatch python scripts/train/train_vae.py configs/vae.yaml \
 #       --name <run> --desc "<what it tests>"
 #   sbatch --time=02:00:00 --job-name=lc_x jobs/jupiter/lc/run.sbatch <command>
+#   sbatch jobs/jupiter/lc/run.sbatch torchrun --standalone --nproc_per_node=4 scripts/train/train_vae.py ...  # 4 GPUs
 set -euo pipefail
 cd "${SLURM_SUBMIT_DIR}"
 source jobs/jupiter/lc/env.sh

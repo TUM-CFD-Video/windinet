@@ -7,9 +7,12 @@ stages) on branch `dev-lars/main`. This file is Lars's.
 
 - Everything here is Lars's. Weihao's LTX-Video pipeline (code, configs, jobs, outputs, docs) was removed; `main`
   and the history before the removal keep it.
-- Layout: `field_adapter` is the field-to-RGB map only; `wan` one subpackage per stage
-  (`wan/vae`, `wan/dit`: model wrapper, config schema, loss and evaluation) plus the shared figures and weight files; `data` dataset access and splits; `experiment` run bookkeeping
-  (config overrides, provenance, index, lr schedule, metrics). Scripts in `scripts/{train,data,eval}`, one schema per script.
+- Layout of `src/wanflow`: `data` dataset access (specs, reader, splits, dataset, augment, detail, config);
+  `field_adapter` the field-to-RGB map only; `experiment` run bookkeeping (config overrides, provenance, weight files,
+  index, logs, lr schedule); `distributed`, `metrics`, `benchmark`, `video`, `figures` at the top; `vae`, `dit` (with
+  `dit/compress`) and `corrector` one subpackage per stage (model wrapper, config schema, loss and evaluation).
+- Wan-specific code only in `vae`, `dit`, `corrector` and `REPO` (`__init__.py`); everything else is backbone-neutral.
+- Scripts in `scripts/train`, `scripts/data`, `scripts/eval`; one schema per script.
 - Weihao's thesis (the LTX baseline we compare against) is `docs/references/weihao_li_master_thesis_2026.pdf`.
 - One branch, `dev-lars/main`. It is never merged into `main`, and `main` is no longer merged into it.
 
@@ -49,15 +52,16 @@ stages) on branch `dev-lars/main`. This file is Lars's.
 
 ```bash
 conda activate windinet                      # local: /home/schwollie/anaconda3/envs/windinet
-pip install -e . && pip install ruff
+pip install -e . && pip install ruff         # src layout: installs src/wanflow
 ```
 
-Checkouts from before the removal still use sparse-checkout in cone mode. Leave the cone alone: changing it
-DELETES ignored files (datasets, checkpoints) in any directory that leaves it.
+Older checkouts still in sparse-checkout cone mode: `git pull` first, only then `git sparse-checkout disable`; changing
+the cone before the pull can delete git-ignored local files (datasets, checkpoints).
 
 Configs reach the data through `datasets/<name>` (`datasets/eulermq`, `datasets/srba_oooo`): git-ignored symlinks to
 scratch that hold no data.
 
 Clusters: large outputs (latents, rollouts) go to `$WINDINET_WORK`, Hugging Face weights to `$HF_HUB_CACHE`.
-The launchers (`jobs/lumi/lc`, `jobs/jupiter/lc`) source `env.sh` there, which sets both, and `run.sbatch <command>`
-runs any command on a full node (clusters bill node hours, so never request fewer GPUs). Slurm logs go to `logs/lc/`. Local GPU is a 2080 Ti (11 GB, fp32 only).
+The launchers (`jobs/lumi/lc`, `jobs/jupiter/lc`) source `env.sh` there, which sets both and PYTHONPATH to `src`,
+and `run.sbatch <command>` runs any command on a full node (clusters bill node hours, so never request fewer GPUs).
+Slurm logs go to `logs/lc/`. Local GPU is a 2080 Ti (11 GB, fp32 only).
