@@ -24,7 +24,13 @@ export MAGI_DATASET="${MAGI_DATASET:-srba}"  # srba: the 93-frame data; srba101:
 
 VAE="${VAE_CKPT:-${MAGI1_SCRATCH}/magi1_vae_srba_frames/vae_best.safetensors}"  # sbatch --export=ALL,VAE_CKPT=... for another
 echo "job=${SLURM_JOB_ID} node=$(hostname) start=$(date -Is) args=$*"
+if [[ -n "${PRECHECK:-}" ]]; then  # sbatch --export=ALL,PRECHECK=<module [args]>: a test on GPU 0 first; stops the job if it fails
+    python -m ${PRECHECK}
+fi
 launch_4gpu -m magi_finetuning.train.train_onestep --vae-ckpt "${VAE}" \
     --out "${MAGI1_OUTPUTS}/srba/onestep_${SLURM_JOB_ID}" "$@"
+if [[ -n "${EVAL_CKPT:-}" ]]; then  # sbatch --export=ALL,EVAL_CKPT=<ckpt-dir>/full_best.safetensors: test-set eval in this job
+    bash jobs/jupiter/magi1/srba_onestep_eval.sbatch "${EVAL_CKPT}" --ensemble-d4  # (~10 min, no second queue wait)
+fi
 touch_scratch
 echo "end=$(date -Is)"

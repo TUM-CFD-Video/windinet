@@ -66,7 +66,7 @@ def main():
     torch.cuda.set_device(0)
     init_magi_parallel_state()
     model, magi_config, _ = load_trained_dit(args.ckpt, (run["scalar_names"], run["scalar_ranges"],
-                                                         run.get("time_features", 0)))
+                                                         run.get("time_features", 0)), run.get("arch"))
     vae_ckpt = args.vae_ckpt or run["vae_ckpt"]  # --vae-ckpt: another VAE with the same latent space (plug-in test)
     vae = load_vae(vae_ckpt)
     normalization = Normalization.of_vae_checkpoint(vae_ckpt)

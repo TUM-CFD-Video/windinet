@@ -25,18 +25,20 @@ All numbers are VRMSE on frames 10, 20, …, 90 of the test set, rolled out from
 | 09 | 8 orientations and shock-direction input | **0.137** one rollout, **0.108** mean of 8 |
 | 10 | Where fine detail is lost | Mostly error growth over the rollout |
 | 11 | Anchoring the VAE to the diffusion model (DPA) | Removes a grid artefact, but no gain in VRMSE yet |
-| 12 | Trimmed 93-frame data and pushforward training | **0.142** one rollout, **0.108** mean of 8; best SRBA model |
+| 12 | Trimmed 93-frame data and pushforward training | 0.142 one rollout, 0.108 mean of 8 (4.5B) |
+| 13 | A 118M MAGI-1 trained from scratch | **0.115** one rollout, **0.092** mean of 8; best SRBA model, 14× faster |
 
 ## Best models
 
 | Dataset | Model | One sample | Mean of 8 |
 |---------------|------------------------------------------------------|----------|---------|
 | Euler | video model, 24,000 training steps (reports 02 and 03) | 0.240 | 0.199 |
-| SRBA, 93 frames | one-step [1, 1, 10] with pushforward (report 12) | 0.142 | 0.108 |
+| SRBA, 93 frames | one-step [1, 1, 10], 118M from scratch (report 13) | 0.115 | 0.092 |
 
 ## Main lessons
 
-- **Full finetuning of MAGI-1 works for both datasets; LoRA does not.**
+- **Full finetuning of MAGI-1 works for both datasets; LoRA does not.** On SRBA a 118M MAGI-1 trained from
+  scratch beats the finetuned 4.5B (report 13): video pretraining does not help there.
 - **The VAE needs an architectural change for physical fields.** Its decoder had too few output values per pixel
   to carry pressure.
 - **Averaging over the 8 orientations is the largest single gain** on both datasets, at the cost of some
@@ -46,6 +48,6 @@ All numbers are VRMSE on frames 10, 20, …, 90 of the test set, rolled out from
 
 ## Next
 
-- Stronger pushforward training on SRBA.
+- With the fast 118M model: longer training, deeper pushforward, more history frames per step.
 - One model for several strides, by giving it the step size Δt as an input. This is different from giving it
   the absolute time, which was ruled out (report 08).

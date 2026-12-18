@@ -49,13 +49,13 @@ def main():
     scalar_spec = (run["scalar_names"], run["scalar_ranges"], run.get("time_features", 0))
     torch.cuda.set_device(0)
     init_magi_parallel_state()
-    model, magi_config, _ = load_trained_dit(args.ckpt, scalar_spec)
+    model, magi_config, _ = load_trained_dit(args.ckpt, scalar_spec, run.get("arch"))
     guide = None
     if args.guide_ckpt:
         guide_run = yaml.safe_load((Path(args.guide_ckpt).parent / "args.yaml").read_text())
         if guide_run["scalar_names"] != run["scalar_names"] or guide_run["vae_ckpt"] != run["vae_ckpt"]:
             raise ValueError("--guide-ckpt: needs the same conditioning and VAE as --ckpt")
-        guide, _, _ = load_trained_dit(args.guide_ckpt, scalar_spec)
+        guide, _, _ = load_trained_dit(args.guide_ckpt, scalar_spec, run.get("arch"))
     vae = load_vae(run["vae_ckpt"])
     normalization = Normalization.of_vae_checkpoint(run["vae_ckpt"])
     scale, clean_t = magi_config.runtime_config.scale_factor, magi_config.runtime_config.clean_t

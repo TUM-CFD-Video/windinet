@@ -14,10 +14,17 @@ and scores the VRMSE on frames 10, 20, ..., 90 (normalized, clamped, mean over f
 as full_best.safetensors (bf16 weights) next to full_step<N> every --save-every steps. --max-minutes stops cleanly
 with a resume state (--resume continues).
 
+--arch NAME: a small MAGI-1 DiT (dit.SMALL_DITS, e.g. s12x768 = 118M) trained FROM SCRATCH instead of finetuning
+the 4.5B: random init (dit.init_from_scratch), fp32 AdamW, no gradient checkpointing, default lr 2e-4 (with --warmup
+and the cosine), usually with --ema (validation and checkpoints use the averaged weights). Small DiTs are fast enough
+that encoding the frames each step dominates: --latent-cache encodes every train sim once under all 8 --d4-shock
+symmetries (exactly what sample_pairs would encode) and --sims-per-micro packs several sims into one micro-step.
+
     MAGI_DATASET=srba accelerate launch --multi_gpu --num_processes 4 -m magi_finetuning.train.train_onestep \\
         --stride 10 --vae-ckpt <single-frame vae_best> --ckpt-dir <scratch> --out <outputs> --steps N
 """
 import argparse
+import contextlib
 import json
 import os
 import time
@@ -26,12 +33,13 @@ from pathlib import Path
 import torch
 import yaml
 from accelerate.utils import DistributedDataParallelKwargs, set_seed
-from torch.utils.data import DataLoader, Subset
+from torch.utils.data import DataLoader, Dataset, Subset
 
 import magi_finetuning.compat as compat  # noqa: F401  (MAGI stand-ins first)
 from magi_finetuning.data import Normalization, indices_of, load_split, stratified_subset
 from magi_finetuning.datasets import SHOCK_SYMMETRIES, active, shock_direction, shock_transform
-from magi_finetuning.dit import Model, enable_gradient_checkpointing, load_dit, scalar_embedding, set_fp32_matmul
+from magi_finetuning.dit import (SMALL_DITS, Model, build_dit, compile_layers, enable_gradient_checkpointing,
+                                 scalar_embedding, set_fp32_matmul)
 from magi_finetuning.onestep import (LATENT_TOKENS, chunk_scalars, onestep_loss, pair_kv_range, rollout,
                                      training_inputs)
 from magi_finetuning.settings import FULL_FT, OUTPUTS
@@ -96,6 +104,17 @@ def parse_args():
     p.add_argument("--d4", action="store_true",
                    help="augment: each sample under one of the 8 symmetries of the square (x/y swap, flips, momenta "
                         "transformed, as the Euler D4 runs; eval.sampling_sweep.transform). Valid for Euler only")
+    p.add_argument("--arch", default=None, choices=sorted(SMALL_DITS),
+                   help="train this small DiT (dit.SMALL_DITS) from random init instead of finetuning the 4.5B")
+    p.add_argument("--ema", type=float, default=0.0,
+                   help="d > 0: exponential moving average of the weights, decay min(d, (1 + step) / (10 + step)); "
+                        "validation, full_best and full_step checkpoints use the averaged weights")
+    p.add_argument("--compile", action="store_true", help="dit.compile_layers (torch.compile of the layers' pieces)")
+    p.add_argument("--latent-cache", default=None,
+                   help="folder of every train sim's latents under the 8 --d4-shock symmetries (encoded by this run "
+                        "where missing): training reads latents instead of encoding frames every step")
+    p.add_argument("--sims-per-micro", type=int, default=1,
+                   help="sims per micro-step (needs --latent-cache); the effective batch stays 32 sims")
     args = p.parse_args()
     args.save_optimizer, args.no_save = False, False  # check_ckpt_dir / save helpers of train_full
     args.dataset = active().name
@@ -109,8 +128,14 @@ def parse_args():
         raise ValueError("--time-features needs --time-scalar")
     if args.d4 and active().name != "euler":
         raise ValueError("--d4 is Euler's symmetry group (SRBA: --mirror-y only)")
+    if args.latent_cache and (not args.d4_shock or args.pushforward_frac > 0 or args.time_scalar):
+        raise ValueError("--latent-cache: the 8 --d4-shock symmetries, without --pushforward-frac / --time-scalar")
+    if args.sims_per_micro > 1 and not args.latent_cache:
+        raise ValueError("--sims-per-micro > 1 needs --latent-cache")
+    if args.arch and args.lora_rank:
+        raise ValueError("--arch trains every weight from scratch; no --lora-rank")
     if args.lr is None:
-        args.lr = 1e-4 if args.lora_rank else FULL_FT["lr"]
+        args.lr = 1e-4 if args.lora_rank else 2e-4 if args.arch else FULL_FT["lr"]
     if args.warmup >= args.steps:
         raise ValueError("--warmup must be shorter than --steps")
     return args
@@ -129,7 +154,7 @@ def scalar_spec(args):
 def run(args):
     timer = JobTimer()
     num_gpus = int(os.environ.get("WORLD_SIZE", "1"))
-    grad_accum = gradient_accumulation_for(num_gpus)
+    grad_accum = gradient_accumulation_for(num_gpus * args.sims_per_micro)  # 32 sims per optimizer step
     accelerator = init_distributed(grad_accum, [DistributedDataParallelKwargs(gradient_as_bucket_view=True)])
     set_seed(FULL_FT["seed"], device_specific=True)
     restrict_attention_to_fused_kernels(accelerator)
@@ -143,12 +168,16 @@ def run(args):
         raise ValueError(f"{args.vae_ckpt} was trained on {normalization.channels}, not {spec.channels}")
     base = spec.reader(spec.train_h5, spec.num_frames)
     split = load_split()
-    train_set = Subset(base, indices_of(base, stratified_subset(split["train"], None)))
+    train_indices = indices_of(base, stratified_subset(split["train"], None))
+    # with --latent-cache an item is the sim's row in the cache (no frames read); else the sim's frames
+    train_set = SimRows(len(train_indices)) if args.latent_cache else Subset(base, train_indices)
     sampler = EpochShuffle(len(train_set), FULL_FT["seed"])
-    loader = DataLoader(train_set, batch_size=1, sampler=sampler, num_workers=4, drop_last=True)
+    loader = DataLoader(train_set, batch_size=args.sims_per_micro, sampler=sampler,
+                        num_workers=0 if args.latent_cache else 4, drop_last=True)
 
-    # model: released DiT, all weights trainable (fp32 master), + the conditioning embedding
-    dit, magi_config = load_dit()
+    # model: released DiT (or with --arch a small one from random init), all weights trainable (fp32 master),
+    # + the conditioning embedding
+    dit, magi_config = build_dit(args.arch)
     if args.lora_rank:  # train_lora.build_lora_model: base frozen, fp32 adapters on the attention layers
         from peft import LoraConfig, inject_adapter_in_model
 
@@ -163,8 +192,12 @@ def run(args):
     else:
         dit = dit.float().requires_grad_(True)
     set_fp32_matmul(args.tf32)
-    enable_gradient_checkpointing(dit, None)
-    model = Model(dit, scalar_embedding(names, ranges, args.time_features))
+    if args.arch is None:  # the 4.5B's activations don't fit otherwise; a small DiT's do
+        enable_gradient_checkpointing(dit, None)
+    if args.compile:
+        compile_layers(dit)
+    model = Model(dit, scalar_embedding(names, ranges, args.time_features,
+                                        embedding_dim=magi_config.model_config.caption_channels))
     if args.init_from and not (args.resume and (Path(args.ckpt_dir) / "resume.pt").is_file()):
         # warm start from a full-finetune checkpoint of the same conditioning (DiT + embedding weights)
         from safetensors.torch import load_file
@@ -179,6 +212,10 @@ def run(args):
     trainable = [p for p in model.parameters() if p.requires_grad]
     vae = load_vae(args.vae_ckpt)  # frozen, bf16 (encoder for training, decoder for validation)
     scale, clean_t = magi_config.runtime_config.scale_factor, magi_config.runtime_config.clean_t
+    cache = cache_conditioning = None
+    if args.latent_cache:
+        cache = load_latent_cache(accelerator, args, spec, base, train_indices, vae, normalization)
+        cache_conditioning = [spec.conditioning(base.ids[i]) for i in train_indices]
 
     out = Path(args.out)
     checkpoint_dir = Path(args.ckpt_dir)
@@ -196,15 +233,20 @@ def run(args):
                       f"{args.pairs} pairs per sample, {args.steps} steps; {normalization.describe()}")
     val = load_val(spec, split, args, normalization) if accelerator.is_main_process else None
 
+    params = trainable
     if args.emb_lr_mult != 1.0 and not args.lora_rank:  # the conditioning embedding at emb_lr_mult x the lr
         emb = {id(p) for p in model.scalar_emb.parameters()}
-        groups = [{"params": [p for p in trainable if id(p) not in emb]},
+        params = [{"params": [p for p in trainable if id(p) not in emb]},
                   {"params": [p for p in trainable if id(p) in emb], "lr": args.lr * args.emb_lr_mult}]
-        optimizer = make_adamw8bit(groups, args.lr)
+    if args.lora_rank:
+        optimizer = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0)
+    elif args.arch:  # from scratch: plain fp32 AdamW (the 8-bit states are for the 4.5B's memory)
+        optimizer = torch.optim.AdamW(params, lr=args.lr, betas=FULL_FT["betas"], weight_decay=FULL_FT["weight_decay"],
+                                      fused=True)
     else:
-        optimizer = torch.optim.AdamW(trainable, lr=args.lr, weight_decay=0.0) if args.lora_rank else make_adamw8bit(trainable, args.lr)
-    accelerator.print(f"trainable params: {sum(p.numel() for p in trainable):,} "
-                      f"({'LoRA rank ' + str(args.lora_rank) if args.lora_rank else 'full'}), lr {args.lr:g}")
+        optimizer = make_adamw8bit(params, args.lr)
+    kind = f"LoRA rank {args.lora_rank}" if args.lora_rank else f"{args.arch} from scratch" if args.arch else "full"
+    accelerator.print(f"trainable params: {sum(p.numel() for p in trainable):,} ({kind}), lr {args.lr:g}")
     scheduler = make_scheduler(optimizer, args)
     progress = {"step": 0, "micro_batches_done": 0, "world_size": None}
     best = {"val": float("inf"), "step": None}
@@ -217,28 +259,37 @@ def run(args):
             shutdown(accelerator)
             return
     step = progress["step"]
+    ema = EMA(trainable, args.ema) if args.ema > 0 else None
+    if ema is not None and step > 0:
+        ema.load(checkpoint_dir / "ema.pt")
+    averaged = ema.swapped_in if ema is not None else contextlib.nullcontext  # validate / save these weights
     model, optimizer, loader = accelerator.prepare(model, optimizer, loader)
     batches = batches_from(loader, accelerator, progress["micro_batches_done"], epoch_aware=[sampler])
     micro_batches_done = progress["micro_batches_done"]
     if step > 0:
         restore_random_state(accelerator, checkpoint_dir, progress["world_size"], step)
     if step == 0:
-        validate_and_keep(accelerator, model, vae, val, args, names, scale, clean_t, 0, best, checkpoint_dir)
+        with averaged():
+            validate_and_keep(accelerator, model, vae, val, args, names, scale, clean_t, 0, best, checkpoint_dir)
 
     recent, steps_from = [], step
     timer.training_started()
     start_time = last = time.time()
     for batch in batches:
         micro_batches_done += 1
-        context, target, scalars, x, starts = sample_pairs(batch, spec, normalization, vae, scale, args)
+        if cache is not None:
+            context, target, scalars = sample_cached_pairs(batch["row"], cache, cache_conditioning, scale, args)
+        else:
+            context, target, scalars, x, starts = sample_pairs(batch, spec, normalization, vae, scale, args)
         if args.pushforward_frac > 0:
             context = pushforward_context(accelerator.unwrap_model(model), vae, x, starts, context, scalars, scale,
                                           clean_t, args)
         noisy, times, clean, noise = training_inputs(context, target, args.shift)
         with accelerator.accumulate(model):
             with torch.autocast("cuda", dtype=torch.bfloat16):
-                velocity = model(noisy, times, chunk_scalars(scalars), 2 * args.pairs, LATENT_TOKENS,
-                                 pair_kv_range(args.pairs))
+                num_pairs = context.shape[0]  # --pairs x sims per micro-step
+                velocity = model(noisy, times, chunk_scalars(scalars), 2 * num_pairs, LATENT_TOKENS,
+                                 pair_kv_range(num_pairs))
             loss = onestep_loss(velocity, clean, noise)
             accelerator.backward(loss)
             grad_norm = accelerator.clip_grad_norm_(trainable, FULL_FT["max_grad_norm"]) if accelerator.sync_gradients else None
@@ -250,6 +301,8 @@ def run(args):
         lr = scheduler.get_last_lr()[0]
         scheduler.step()
         step += 1
+        if ema is not None:
+            ema.update(step)
         now = time.time()
         log_step(accelerator, step, recent, grad_norm, lr, now - last)
         recent, last = [], now
@@ -257,9 +310,11 @@ def run(args):
             if args.lora_rank:
                 save_trained(accelerator, model, checkpoint_dir / f"lora_step{step:06d}.safetensors", True)
             else:
-                save_full_checkpoint(accelerator, model, optimizer, checkpoint_dir, step, False)
+                with averaged():
+                    save_full_checkpoint(accelerator, model, optimizer, checkpoint_dir, step, False)
         if step % args.eval_every == 0 or step == args.steps:
-            validate_and_keep(accelerator, model, vae, val, args, names, scale, clean_t, step, best, checkpoint_dir)
+            with averaged():
+                validate_and_keep(accelerator, model, vae, val, args, names, scale, clean_t, step, best, checkpoint_dir)
         if step >= args.steps:
             break
         if args.max_minutes is not None and all_gpus_out_of_time(start_time, args.max_minutes):
@@ -267,6 +322,8 @@ def run(args):
             break
 
     save_resume_state(accelerator, model, optimizer, scheduler, step, micro_batches_done, checkpoint_dir)
+    if ema is not None and accelerator.is_main_process:
+        ema.save(checkpoint_dir / "ema.pt")
     report_memory_and_speed(accelerator, step - steps_from, start_time)
     if accelerator.is_main_process:
         timer.record(checkpoint_dir / "timing.json", "onestep", steps_from, step, num_gpus)
@@ -276,13 +333,135 @@ def run(args):
 
 
 @torch.no_grad()
-def encode_frames(vae, normalized, frames, scale):
-    """normalized (1, C, T, H, W); frames (K,) indices -> (K, 16, 1, h, w) scaled latents, each frame alone."""
+def encode_frames_raw(vae, normalized, frames):
+    """normalized (1, C, T, H, W); frames (K,) indices -> (K, 16, 1, h, w) unscaled latents in the encoder's dtype,
+    each frame alone (what --latent-cache stores)."""
     from inference.model.vae import DiagonalGaussianDistribution
 
     picked = normalized[0][:, frames].transpose(0, 1)[:, :, None]  # (K, C, 1, H, W)
     clips = picked.expand(-1, -1, 4, -1, -1).bfloat16()  # each frame alone, repeated 4x (data.encode_image, batched)
-    return DiagonalGaussianDistribution(vae.encoder(clips)).mode()[:, :, :1].float() * scale
+    return DiagonalGaussianDistribution(vae.encoder(clips)).mode()[:, :, :1]
+
+
+def encode_frames(vae, normalized, frames, scale):
+    """normalized (1, C, T, H, W); frames (K,) indices -> (K, 16, 1, h, w) scaled latents, each frame alone."""
+    return encode_frames_raw(vae, normalized, frames).float() * scale
+
+
+def draw_starts(args, last_start: int, n: int) -> torch.Tensor:
+    """n pair starts in 0..last_start (--skip-starts, --start0-frac), drawn on the GPU (exact resume)."""
+    if args.skip_starts or args.start0_frac:
+        allowed = torch.tensor([0] + list(range(args.skip_starts + 1, last_start + 1)), device="cuda")
+        starts = allowed[torch.randint(0, len(allowed), (n,), device="cuda")]
+        return torch.where(torch.rand(n, device="cuda") < args.start0_frac, 0, starts)
+    return torch.randint(0, last_start + 1, (n,), device="cuda")  # as every earlier run (same random stream)
+
+
+class SimRows(Dataset):
+    """--latent-cache: item i is the i-th train sim's row in the cache."""
+
+    def __init__(self, n: int):
+        self.n = n
+
+    def __len__(self):
+        return self.n
+
+    def __getitem__(self, index):
+        return {"row": index}
+
+
+def load_latent_cache(accelerator, args, spec, base, train_indices, vae, normalization) -> torch.Tensor:
+    """(sims, 8, T, 16, h, w) on this GPU, in the encoder's dtype: every train sim's frames under the 8 SHOCK_SYMMETRIES,
+    each frame encoded alone exactly as sample_pairs encodes it (shock_transform, normalization, encode_frames_raw).
+    One file per sim (<cache>/<sim_id>.pt, (8, T, 16, h, w)); missing ones are encoded first, split over the GPUs.
+    meta.json records the VAE and data, so a cache is never reused for another VAE."""
+    folder = Path(args.latent_cache)
+    meta = {"vae_ckpt": str(Path(args.vae_ckpt).resolve()), "data": str(spec.train_h5), "num_frames": spec.num_frames,
+            "symmetries": [str(s) for s in SHOCK_SYMMETRIES], "channels": list(spec.channels)}
+    if accelerator.is_main_process:
+        folder.mkdir(parents=True, exist_ok=True)
+        if (folder / "meta.json").is_file():
+            if json.loads((folder / "meta.json").read_text()) != meta:
+                raise ValueError(f"--latent-cache {folder} was encoded for another VAE / data: {folder / 'meta.json'}")
+        else:
+            (folder / "meta.json").write_text(json.dumps(meta, indent=1))
+    accelerator.wait_for_everyone()
+    ids = [base.ids[i] for i in train_indices]
+    todo = [i for k, i in enumerate(train_indices)
+            if k % accelerator.num_processes == accelerator.process_index and not (folder / f"{base.ids[i]}.pt").is_file()]
+    started = time.time()
+    velocity_y = spec.channels.index("velocityY")
+    for i in todo:
+        sample = base[i]
+        fields = torch.stack([sample[c] for c in spec.channels])[None].cuda().float()  # (1, C, T, H, W)
+        frames = torch.arange(fields.shape[2], device="cuda")
+        per_symmetry = []
+        for symmetry in SHOCK_SYMMETRIES:
+            x = normalization.apply(shock_transform(fields, symmetry, velocity_y))
+            per_symmetry.append(torch.cat([encode_frames_raw(vae, x, part)[:, :, 0] for part in frames.split(32)]))
+        tmp = folder / f"{base.ids[i]}.pt.tmp{accelerator.process_index}"
+        torch.save(torch.stack(per_symmetry).cpu(), tmp)  # (8, T, 16, h, w)
+        tmp.rename(folder / f"{base.ids[i]}.pt")
+    if todo:
+        print(f"GPU {accelerator.process_index}: encoded {len(todo)} sims x 8 symmetries in {time.time() - started:.0f} s",
+              flush=True)
+    accelerator.wait_for_everyone()
+    cache = torch.stack([torch.load(folder / f"{sim_id}.pt", map_location="cpu") for sim_id in ids]).cuda()
+    accelerator.print(f"latent cache {folder}: {tuple(cache.shape)} {cache.dtype}, {cache.numel() * cache.element_size() / 1e9:.1f} GB per GPU")
+    return cache
+
+
+def sample_cached_pairs(rows, cache, conditioning, scale, args):
+    """A micro-step's sims (rows of the latent cache) -> --pairs pairs each, as sample_pairs: each sim under one of the 8
+    symmetries (drawn on the GPU), starts by draw_starts. Returns (context (P, 16, 1, h, w), target, scalars (P, n))."""
+    contexts, targets, scalars = [], [], []
+    last_start = cache.shape[2] - 1 - args.stride
+    for row in rows.tolist():
+        k = int(torch.randint(0, len(SHOCK_SYMMETRIES), (), device="cuda"))
+        starts = draw_starts(args, last_start, args.pairs)
+        latents = cache[row, k]  # (T, 16, h, w)
+        contexts.append(latents[starts])
+        targets.append(latents[starts + args.stride])
+        scalars.append(torch.tensor([conditioning[row] + shock_direction(SHOCK_SYMMETRIES[k])],
+                                    device="cuda").expand(args.pairs, -1))
+    def scaled(parts):
+        return torch.cat(parts)[:, :, None].float() * scale
+    return scaled(contexts), scaled(targets), torch.cat(scalars)
+
+
+class EMA:
+    """Exponential moving average of the trainable weights, fp32, kept on every GPU (DDP keeps the weights identical,
+    so the averages are too). Decay min(decay, (1 + step) / (10 + step)): short memory while the weights move fast."""
+
+    def __init__(self, params, decay: float):
+        self.params, self.decay = list(params), decay
+        self.shadow = [p.detach().float().clone() for p in self.params]
+
+    @torch.no_grad()
+    def update(self, step: int) -> None:
+        decay = min(self.decay, (1 + step) / (10 + step))
+        torch._foreach_lerp_(self.shadow, [p.detach().float() for p in self.params], 1 - decay)
+
+    @contextlib.contextmanager
+    def swapped_in(self):
+        """The averaged weights in the model inside the block (validation, saving), the trained ones after."""
+        trained = [p.detach().clone() for p in self.params]
+        with torch.no_grad():
+            torch._foreach_copy_(self.params, self.shadow)
+        try:
+            yield
+        finally:
+            with torch.no_grad():
+                torch._foreach_copy_(self.params, trained)
+
+    def save(self, path: Path) -> None:
+        torch.save([s.cpu() for s in self.shadow], path)
+
+    def load(self, path: Path) -> None:
+        saved = torch.load(path, map_location="cuda")
+        if len(saved) != len(self.shadow):
+            raise RuntimeError(f"{path}: {len(saved)} tensors, the model has {len(self.shadow)}")
+        self.shadow = [s.float() for s in saved]
 
 
 def sample_pairs(batch, spec, normalization, vae, scale, args):
@@ -300,13 +479,7 @@ def sample_pairs(batch, spec, normalization, vae, scale, args):
         fields = shock_transform(fields, symmetry, spec.channels.index("velocityY"))
         direction = shock_direction(symmetry)
     x = normalization.apply(fields)
-    last_start = x.shape[2] - 1 - args.stride
-    if args.skip_starts or args.start0_frac:  # all draws on the GPU: exact resume
-        allowed = torch.tensor([0] + list(range(args.skip_starts + 1, last_start + 1)), device="cuda")
-        starts = allowed[torch.randint(0, len(allowed), (args.pairs,), device="cuda")]
-        starts = torch.where(torch.rand(args.pairs, device="cuda") < args.start0_frac, 0, starts)
-    else:  # as every earlier run (same random stream)
-        starts = torch.randint(0, last_start + 1, (args.pairs,), device="cuda")  # on the GPU: exact resume
+    starts = draw_starts(args, x.shape[2] - 1 - args.stride, args.pairs)
     frames, inverse = torch.unique(torch.cat([starts, starts + args.stride]), return_inverse=True)
     latents = encode_frames(vae, x, frames, scale)
     context, target = latents[inverse[:args.pairs]], latents[inverse[args.pairs:]]

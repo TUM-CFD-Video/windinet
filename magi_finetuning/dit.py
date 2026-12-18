@@ -53,6 +53,88 @@ def load_dit():
     return get_dit(cfg), cfg
 
 
+# Small MAGI-1 DiTs trained from random init: the same code and block design as the 4.5B (sandwich post-norms,
+# softcapped gates, q/k norms, learnable 3D RoPE, self- + cross-attention per block), smaller config.
+#   s12x768: 118.4M, as the 122M Wan that matched the finetuned 1.4B on SRBA (12 blocks, width 768). 6 heads of
+#   128: head_dim (and so the RoPE layout) as the 4.5B; all heads with their own K/V (the 4.5B shares each K/V
+#   among 3 heads). The conditioning tokens enter at width 768 instead of T5's 4096 (caption_channels).
+SMALL_DITS = {
+    "s12x768": dict(num_layers=12, hidden_size=768, ffn_hidden_size=3072, num_attention_heads=6, num_query_groups=6,
+                    kv_channels=128, caption_channels=768),
+}
+
+
+def small_dit_config(arch: str):
+    """The 4.5B MagiConfig with the SMALL_DITS[arch] model config."""
+    if arch not in SMALL_DITS:
+        raise ValueError(f"unknown DiT architecture {arch!r}; known: {sorted(SMALL_DITS)}")
+    cfg = load_magi_config()
+    for key, value in SMALL_DITS[arch].items():
+        setattr(cfg.model_config, key, value)
+    return cfg
+
+
+def init_from_scratch(dit) -> None:
+    """Random init of a MAGI-1 DiT, whose inference code has none (several weights are torch.empty). DiT's recipe
+    (Peebles & Xie 2023): xavier-uniform linears with zero bias, N(0, 0.02) for the timestep MLP and the null
+    caption, and zeros where it makes the model start simple:
+      - every block's gate layer (ada_modulate_layer): gates 0, so attention and MLP add LayerNorm(0) = bias = 0
+        and every block starts as the identity (adaLN-Zero);
+      - the final linear: the predicted velocity starts at 0.
+    LayerNorms start at gain 1, bias 0 (MAGI's FusedLayerNorm stores the gain minus 1). The RoPE frequency bands
+    keep MAGI's defaults. Raises if any parameter is left out."""
+    from inference.model.dit.dit_module import FusedLayerNorm
+
+    done = set()
+
+    def mark(*params):
+        done.update(id(p) for p in params if p is not None)
+
+    with torch.no_grad():
+        for module in dit.modules():
+            if isinstance(module, nn.Linear):
+                nn.init.xavier_uniform_(module.weight)
+                if module.bias is not None:
+                    nn.init.zeros_(module.bias)
+                mark(module.weight, module.bias)
+            elif isinstance(module, nn.LayerNorm):
+                nn.init.ones_(module.weight)
+                nn.init.zeros_(module.bias)
+                mark(module.weight, module.bias)
+            elif isinstance(module, FusedLayerNorm):
+                (nn.init.zeros_ if module.zero_centered_gamma else nn.init.ones_)(module.weight)
+                nn.init.zeros_(module.bias)
+                mark(module.weight, module.bias)
+        weight = dit.x_embedder.weight  # patch embedding as a linear layer (DiT)
+        nn.init.xavier_uniform_(weight.view(weight.shape[0], -1))
+        for linear in (dit.t_embedder.mlp[0], dit.t_embedder.mlp[2]):
+            nn.init.normal_(linear.weight, std=0.02)
+        nn.init.normal_(dit.y_embedder.null_caption_embedding, std=0.02)
+        for layer in dit.videodit_blocks.layers:
+            nn.init.zeros_(layer.ada_modulate_layer.proj[0].weight)
+            nn.init.zeros_(layer.ada_modulate_layer.proj[0].bias)
+        nn.init.zeros_(dit.final_linear.linear.weight)
+        mark(weight, dit.y_embedder.null_caption_embedding, dit.rope.bands)
+    missing = [name for name, p in dit.named_parameters() if id(p) not in done]
+    if missing:
+        raise RuntimeError(f"init_from_scratch: no init for {missing[:5]}")
+
+
+def build_dit(arch: str | None = None):
+    """(dit, magi_config): the released 4.5B (load_dit) for arch None, else the SMALL_DITS[arch] architecture from
+    random init (init_from_scratch), fp32 master weights, eval() as load_dit."""
+    if arch is None:
+        return load_dit()
+    from inference.model.dit.dit_model import VideoDiTModel
+
+    cfg = small_dit_config(arch)
+    with torch.device("cuda"):
+        dit = VideoDiTModel(config=cfg)
+    dit = dit.float().eval()
+    init_from_scratch(dit)
+    return dit, cfg
+
+
 def enable_gradient_checkpointing(dit, num_layers: int | None = None) -> None:
     """Recompute the first num_layers transformer layers (None = all 34) in backward instead of storing their
     activations. Fewer recomputed layers = less compute per step (all 34: about +1/3) but more memory: every
@@ -143,14 +225,17 @@ class NamedScalarEmbedding(ScalarEmbedding):
                                    self.config.embedding_dim)
 
 
-def scalar_embedding(names, ranges: dict, time_features: int = 0, device="cuda"):
+def scalar_embedding(names, ranges: dict, time_features: int = 0, device="cuda", embedding_dim: int = 4096):
     """The conditioning embedding for these scalars: Euler's gamma alone -> gamma_embedding (as every Euler
-    checkpoint), several -> NamedScalarEmbedding (datasets.DatasetSpec.scalars / scalar_ranges)."""
+    checkpoint), several -> NamedScalarEmbedding (datasets.DatasetSpec.scalars / scalar_ranges).
+    embedding_dim: the DiT's caption_channels (4096, T5's width, for the 4.5B; SMALL_DITS set their own)."""
     if tuple(names) == ("gamma",):
+        if embedding_dim != 4096:
+            raise ValueError("gamma_embedding is 4096 wide (the 4.5B's T5 slot)")
         return gamma_embedding().to(device)
     return NamedScalarEmbedding(ScalarConditioningConfig(
         enabled=True, scalar_names=list(names), scalar_ranges={n: tuple(ranges[n]) for n in names},
-        embedding_dim=4096,
+        embedding_dim=embedding_dim,
     ), time_features).to(device)
 
 
@@ -317,16 +402,17 @@ def rollout(model, image_latent, gamma, num_chunks: int, tokens_per_chunk: int, 
 # ---------------------------------------------------------------- loading a trained DiT (train_lora.py / train_full.py checkpoints)
 
 
-def load_trained_dit(checkpoint: str, scalars=None):
+def load_trained_dit(checkpoint: str, scalars=None, arch: str | None = None):
     """DiT + gamma embedding from a train_lora.py or train_full.py checkpoint (type detected from its keys).
     scalars: (names, ranges) of the conditioning embedding (default Euler's gamma; one-step SRBA runs record
-    theirs in args.yaml next to the checkpoints).
+    theirs in args.yaml next to the checkpoints). arch: a SMALL_DITS architecture trained from scratch (the run's
+    args.yaml "arch"); None: the 4.5B.
 
     Returns (model, magi_config, is_full_finetune).
     """
     state = load_file(checkpoint)
     is_lora = any("lora_" in name for name in state)
-    dit, magi_config = load_dit()
+    dit, magi_config = build_dit(arch)
 
     if is_lora:
         # Rank from the saved adapter shapes, so it always matches the run.
@@ -335,7 +421,8 @@ def load_trained_dit(checkpoint: str, scalars=None):
     else:
         dit = dit.float()  # full-FT checkpoints hold every weight; compute runs under bf16 autocast
 
-    model = Model(dit, gamma_embedding() if scalars is None else scalar_embedding(*scalars))
+    width = magi_config.model_config.caption_channels
+    model = Model(dit, gamma_embedding() if scalars is None else scalar_embedding(*scalars, embedding_dim=width))
     missing, unexpected = model.load_state_dict(state, strict=False)
     if unexpected:
         raise ValueError(f"{checkpoint}: weights the model doesn't have: {unexpected[:5]}")
