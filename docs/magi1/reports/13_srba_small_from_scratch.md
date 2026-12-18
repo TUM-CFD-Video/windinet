@@ -36,7 +36,8 @@ more history frames, and Δt conditioning.
 ## What we learned
 
 - **The small model is better, not just as good.**
-  - One rollout: 0.115 against 0.145 for the 4.5B control (21% lower). Mean of 8: 0.092 against 0.111.
+  - One rollout: 0.115 against 0.145 for the 4.5B control, about 20% lower error. Mean of 8: 0.092 against
+    0.111, about 16% lower.
   - It wins on 58 of the 60 test simulations for one rollout and on all 60 for the mean of 8.
 - **Pretraining on natural video does not help here,** as Lars found for Wan.
 - **It is much faster.** 30 validation rollouts with decoding take 3 s instead of 42 s; training steps take
