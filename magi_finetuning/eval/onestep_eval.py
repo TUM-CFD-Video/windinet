@@ -44,6 +44,17 @@ def main():
     p.add_argument("--only-sims", nargs="*", default=None, help="roll out only these test sims (quick looks)")
     p.add_argument("--vae-sym-check", action="store_true",
                    help="SRBA: VAE round trip of the true frames under each of the 8 symmetries (shock-frame channels)")
+    p.add_argument("--detail-metrics", action="store_true",
+                   help="with --ensemble-d4: fine-scale power (k >= 32 cycles per domain, eval.panel4.BANDS) of the single "
+                        "rollout, the 8-way per-pixel median and the 8-way mean relative to the truth's, and the CRPS of "
+                        "the 8 members")
+    p.add_argument("--median-videos", action="store_true", help="with an ensemble: also a video of the per-pixel median")
+    p.add_argument("--dump-sims", nargs="*", default=[],
+                   help="NAME=SIM_ID: save truth / single / median / mean, frames 0, s, 2s, ... (normalized, float16), as "
+                        "<out>/dumps/<NAME>.npz (eval/sampler_steps.py compares runs with them)")
+    p.add_argument("--stride", type=int, default=None,
+                   help="roll out with this stride (default: the run's); another one only for a Δt model (train_onestep "
+                        "--strides); scored on its predicted frames within 10..90")
     args = p.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -62,7 +73,12 @@ def main():
     from windinet.video import write_video
 
     run = yaml.safe_load((Path(args.ckpt).parent / "args.yaml").read_text())
-    spec, stride = active(), run["stride"]
+    spec, stride = active(), args.stride or run["stride"]
+    history = run.get("history", 1)  # [H, 1, s] models (train_onestep --history)
+    has_dt = "dt" in run["scalar_names"]  # Δt models (train_onestep --strides): the stride is an input
+    if stride != run["stride"] and not has_dt:
+        raise ValueError(f"--stride {stride}: the model was trained for stride {run['stride']} only (no dt input)")
+    dt = [float(stride)] if has_dt else []
     torch.cuda.set_device(0)
     init_magi_parallel_state()
     model, magi_config, _ = load_trained_dit(args.ckpt, (run["scalar_names"], run["scalar_ranges"],
@@ -78,6 +94,9 @@ def main():
 
     dataset = spec.reader(spec.test_h5, spec.num_frames)
     panels = {e.split("=")[-1]: e.split("=")[0] for e in args.panel_sims}
+    dumps = {e.split("=")[-1]: e.split("=")[0] for e in args.dump_sims}
+    if args.detail_metrics and not args.ensemble_d4:
+        raise ValueError("--detail-metrics needs --ensemble-d4 (median, mean and CRPS of the 8 orientations)")
     if panels and not args.ensemble_d4:
         raise ValueError("--panel-sims needs --ensemble-d4 (its 4th panel is the 8-way mean)")
     keep = range(len(dataset)) if args.only_sims is None else \
@@ -85,7 +104,10 @@ def main():
     mine = sorted(keep, key=lambda i: dataset.ids[i] not in videos)[args.shard::args.num_shards]
     steps = (spec.num_frames - 1) // stride  # SRBA (93 frames): 9 steps of 10 -> frames 10..90
     frames = [stride * (k + 1) for k in range(steps)]
-    picked = [frames.index(f) for f in SCORE_FRAMES]
+    score_frames = [f for f in frames if 10 <= f <= 90]  # stride 10: frames 10, 20, ..., 90 (SCORE_FRAMES)
+    picked = [frames.index(f) for f in score_frames]
+    if args.panel_sims and history > 1:
+        raise ValueError("--panel-sims: the teacher-forced panels are for history 1 models")
     time_scalar = "frame" in run["scalar_names"]
 
     def decode(z):  # (16, steps, h, w) scaled latents -> (1, C, steps, H, W) normalized fields
@@ -111,32 +133,32 @@ def main():
             truths.append(normalization.apply(torch.stack([sample[c] for c in spec.channels])[None].cuda().float()))
             ids.append(sample["id"])
         truth = torch.cat(truths)  # (N, C, 101, H, W)
-        scalars = torch.tensor([spec.conditioning(s) + direction((False, False, False)) for s in ids], device="cuda")
+        scalars = torch.tensor([spec.conditioning(s) + direction((False, False, False)) + dt for s in ids], device="cuda")
         start = torch.cat([encode_frames(vae, t[None], [0], scale) for t in truth])  # frame 0 of each sim
         torch.manual_seed(42 + lo)  # lo = 0: as before chunking
         latents = rollout(model, start, scalars, steps, stride, num_steps=args.sampler_steps, shift=5.0, clean_t=clean_t,
-                          time_scalar=time_scalar)  # (N, 16, steps, h, w)
+                          time_scalar=time_scalar, history=history)  # (N, 16, steps, h, w)
         member_latents = []  # ensemble: rollouts from the transformed frame 0 (with its shock direction)
         for s in members:
             start_s = torch.cat([encode_frames(vae, sym(t[None, :, :1], s), [0], scale) for t in truth])
-            scalars_s = torch.tensor([spec.conditioning(i) + direction(s) for i in ids], device="cuda")
+            scalars_s = torch.tensor([spec.conditioning(i) + direction(s) + dt for i in ids], device="cuda")
             member_latents.append(rollout(model, start_s, scalars_s, steps, stride, num_steps=args.sampler_steps, shift=5.0,
-                                          clean_t=clean_t, time_scalar=time_scalar))
+                                          clean_t=clean_t, time_scalar=time_scalar, history=history))
         for n, sim_id in enumerate(ids):
             pred = decode(latents[n])
-            target = truth[n:n + 1, :, SCORE_FRAMES].clamp(-1, 1)
+            target = truth[n:n + 1, :, score_frames].clamp(-1, 1)
             score = benchmark_metrics(pred[:, :, picked].clamp(-1, 1), target, ssim_fn)
             # offset check: the same predictions against true frames 10k + 2 (the pace check's +2 frame lead)
             offset = benchmark_metrics(pred[:, :, picked].clamp(-1, 1),
-                                       truth[n:n + 1, :, [f + 2 for f in SCORE_FRAMES]].clamp(-1, 1), ssim_fn)
+                                       truth[n:n + 1, :, [f + 2 for f in score_frames]].clamp(-1, 1), ssim_fn)
             # VAE round trip of the true scored frames: the floor any DiT is scored against
             with torch.no_grad():
-                rt = encode_frames(vae, truth[n:n + 1], SCORE_FRAMES, scale) / scale  # (K, 16, 1, h, w)
+                rt = encode_frames(vae, truth[n:n + 1], score_frames, scale) / scale  # (K, 16, 1, h, w)
                 rt = vae.decoder(rt.bfloat16())[:, :, 0].float().transpose(0, 1)[None]  # (1, C, K, H, W)
             roundtrip = benchmark_metrics(rt.clamp(-1, 1), target, ssim_fn)
             checker = {name: checkerboard(f) for name, f in
-                       (("pred", pred[:, :, picked]), ("roundtrip", rt), ("truth", truth[n:n + 1, :, SCORE_FRAMES]))}
-            row = {"sim_id": sim_id, "scalars": spec.conditioning(sim_id), "scores": score,
+                       (("pred", pred[:, :, picked]), ("roundtrip", rt), ("truth", truth[n:n + 1, :, score_frames]))}
+            row = {"sim_id": sim_id, "scalars": spec.conditioning(sim_id), "scores": score, "score_frames": score_frames,
                    "matched": matched_frames(pred[0], truth[n]), "frames": frames,
                    "offset2": offset, "roundtrip": roundtrip, "checker": checker,
                    "grid": {"pred": grid_ratio(pred[:, :, picked] - target), "roundtrip": grid_ratio(rt - target)}}
@@ -160,6 +182,21 @@ def main():
                 row["robust_kept"] = len(keep)
                 row["checker"]["ensemble"] = checkerboard(ens[:, :, picked])
                 row["grid"]["ensemble"] = grid_ratio(ens[:, :, picked] - target)
+                if args.detail_metrics:
+                    row["fine"] = {name: fine_power_ratio(q[:, :, picked].clamp(-1, 1), target)
+                                   for name, q in (("single", pred), ("median", med), ("mean", ens))}
+                    row["crps"] = crps_ensemble(torch.stack([q[:, :, picked] for q in preds]).clamp(-1, 1), target)
+            if sim_id in dumps:
+                as16 = lambda f: f[0].cpu().numpy().astype(np.float16)
+                parts = {"truth": as16(truth[n:n + 1, :, [0] + frames]),
+                         "single": as16(torch.cat([truth[n:n + 1, :, :1], pred], dim=2))}
+                if members:
+                    parts["median"] = as16(torch.cat([truth[n:n + 1, :, :1], med], dim=2))
+                    parts["mean"] = as16(torch.cat([truth[n:n + 1, :, :1], ens], dim=2))
+                (out / "dumps").mkdir(exist_ok=True)
+                np.savez_compressed(out / "dumps" / dumps[sim_id].replace(".", "_"), frames=np.array([0] + frames),
+                                    channels=np.array(list(spec.channels)), sim_id=np.array(sim_id),
+                                    sampler_steps=np.array(args.sampler_steps), **parts)
             if sim_id in panels:  # every predicted frame from the 4 sources, then the plots (eval/panel4.py)
                 from magi_finetuning.eval.panel4 import write_panels
                 with torch.no_grad():
@@ -185,7 +222,7 @@ def main():
                 row["vae_sym"] = []
                 for s in SHOCK_SYMMETRIES:
                     with torch.no_grad():
-                        z = encode_frames(vae, sym(truth[n:n + 1], s), SCORE_FRAMES, scale) / scale
+                        z = encode_frames(vae, sym(truth[n:n + 1], s), score_frames, scale) / scale
                         back = sym(vae.decoder(z.bfloat16())[:, :, 0].float().transpose(0, 1)[None], s, inverse=True)
                     row["vae_sym"].append(benchmark_metrics(back.clamp(-1, 1), target, ssim_fn)["vrmse"])
             rows.append(row)
@@ -207,6 +244,13 @@ def main():
                                     out / "videos" / f"{videos[sim_id]}_member_{tag}".replace(".", "_"),
                                     title=f"{Path(args.ckpt).parent.name}, orientation {tag}, {sim_id.split('_Ax')[0]}",
                                     slowdown=VIDEO_SECONDS / (times[-1] - times[0]), save_json=False)
+                if members and args.median_videos:  # the same, prediction = the per-pixel median of the members
+                    write_video(show(truth[n:n + 1, :, shown]), show(torch.cat([truth[n:n + 1, :, :1], med], dim=2)),
+                                times, list(spec.channels), stats,
+                                out / "videos" / f"{videos[sim_id]}_onestep_s{stride}_median{len(preds)}".replace(".", "_"),
+                                title=f"{Path(args.ckpt).parent.name}, {len(preds)}-way per-pixel median, "
+                                      f"{args.sampler_steps} sampler steps, {sim_id.split('_Ax')[0]}",
+                                slowdown=VIDEO_SECONDS / (times[-1] - times[0]), save_json=False)
                 if members:  # the same, prediction = the robust ensemble mean
                     write_video(show(truth[n:n + 1, :, shown]), show(torch.cat([truth[n:n + 1, :, :1], robust], dim=2)),
                                 times, list(spec.channels), stats,
@@ -215,6 +259,27 @@ def main():
                                 slowdown=VIDEO_SECONDS / (times[-1] - times[0]), save_json=True)
         del truth, latents
     (out / f"scores_shard{args.shard}.json").write_text(json.dumps({"ckpt": args.ckpt, "rows": rows}))
+
+
+def fine_power_ratio(pred, truth, k_min: int = 32) -> list[float]:
+    """Per channel: power at wavenumbers |k| >= k_min (cycles per domain, |k| rounded as eval.panel4.radial_spectrum)
+    of the prediction / the truth's, summed over the frames (1, C, K, H, W); 1 = all the truth's fine detail,
+    < 1 = smoothed, > 1 = noise added. Mean removal (panel4) only touches k = 0."""
+    h, w = pred.shape[-2:]
+    kx = torch.fft.fftfreq(h, device=pred.device) * h
+    ky = torch.fft.fftfreq(w, device=pred.device) * w
+    fine = torch.round(torch.hypot(*torch.meshgrid(kx, ky, indexing="ij"))) >= k_min
+    power = lambda f: (torch.fft.fft2(f.float()).abs().pow(2) * fine).sum(dim=(0, 2, 3, 4))  # (C,)
+    return (power(pred) / power(truth)).tolist()
+
+
+def crps_ensemble(members, truth) -> list[float]:
+    """Per channel: CRPS of an ensemble, members (M, 1, C, K, H, W) against truth (1, C, K, H, W), per pixel
+    mean_i |X_i - y| - 1/2 mean_ij |X_i - X_j| (the standard estimator, 1 / M^2), averaged over frames and pixels.
+    Same units as the fields (normalized); a single deterministic member gives the MAE."""
+    skill = (members - truth[None]).abs().mean(dim=0)
+    spread = torch.stack([(members - m[None]).abs().mean(dim=0) for m in members]).mean(dim=0)
+    return (skill - 0.5 * spread).mean(dim=(0, 2, 3, 4)).tolist()
 
 
 def checkerboard(fields) -> list[float]:
@@ -324,12 +389,40 @@ def pace_lines(rows) -> list[str]:
     return lines
 
 
+def detail_summary(rows, channels) -> dict:
+    """--detail-metrics, mean over sims: per source (single / median / mean) VRMSE, MLW and fine power per channel;
+    CRPS of the 8 members per channel and mean."""
+    keys = {"single": "scores", "median": "median", "mean": "ensemble"}
+    out = {name: {"vrmse": float(np.mean([r[key]["vrmse"] for r in rows])),
+                  "mlw": float(np.mean([r[key]["mlw"] for r in rows])),
+                  "fine": {c: float(np.mean([r["fine"][name][i] for r in rows])) for i, c in enumerate(channels)}}
+           for name, key in keys.items()}
+    crps = np.mean([r["crps"] for r in rows], axis=0)
+    out["crps"] = {**{c: float(v) for c, v in zip(channels, crps)}, "mean": float(crps.mean())}
+    return out
+
+
+def detail_lines(rows, channels) -> list[str]:
+    d = detail_summary(rows, channels)
+    shown = [c for c in ("density", "velocityY") if c in channels]
+    lines = ["", "## Detail (--detail-metrics)", "",
+             "Fine power: power at |k| >= 32 cycles per domain / the truth's (1 = all fine detail, < 1 = smoothed).", "",
+             "| | VRMSE | MLW | " + " | ".join(f"fine {c}" for c in shown) + " |", "|---|---|---|" + "---|" * len(shown)]
+    for name, label in (("single", "single rollout"), ("median", "8-way per-pixel median"), ("mean", "8-way mean")):
+        lines.append(f"| {label} | {d[name]['vrmse']:.4f} | {d[name]['mlw']:.2f} | "
+                     + " | ".join(f"{d[name]['fine'][c]:.3f}" for c in shown) + " |")
+    lines += ["", "CRPS of the 8 members (normalized units): mean " + f"{d['crps']['mean']:.4f}; "
+              + ", ".join(f"{c} {d['crps'][c]:.4f}" for c in channels)]
+    return lines
+
+
 def report(out: Path):
     files = sorted(out.glob("scores_shard*.json"))
     rows = [r for f in files for r in json.loads(f.read_text())["rows"]]
     ms = lambda v: f"{np.mean(v):.4f} ± {np.std(v):.4f}"
+    scored = rows[0].get("score_frames", SCORE_FRAMES)
     lines = [f"# One-step rollouts on the test set ({len(rows)} sims)", "", f"Checkpoint `{json.loads(files[0].read_text())['ckpt']}`. "
-             "Rolled out from frame 0; frames 10..90, normalized, clamped; mean ± std over sims.", "",
+             f"Rolled out from frame 0; frames {', '.join(map(str, scored))}, normalized, clamped; mean ± std over sims.", "",
              "| VRMSE | RMSE | 1-SSIM | MLW |", "|---|---|---|---|",
              "| " + " | ".join(ms([r["scores"][m] for r in rows]) for m in ("vrmse", "rmse", "ssim", "mlw")) + " |", ""]
     groups = {}
@@ -340,6 +433,8 @@ def report(out: Path):
         lines += pace_lines(rows)
     if "offset2" in rows[0]:
         lines += extra_lines(rows, list(active().channels))
+    if "fine" in rows[0]:
+        lines += detail_lines(rows, list(active().channels))
     (out / "summary.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
 

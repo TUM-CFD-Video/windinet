@@ -19,6 +19,9 @@ the 4.5B: random init (dit.init_from_scratch), fp32 AdamW, no gradient checkpoin
 and the cosine), usually with --ema (validation and checkpoints use the averaged weights). Small DiTs are fast enough
 that encoding the frames each step dominates: --latent-cache encodes every train sim once under all 8 --d4-shock
 symmetries (exactly what sample_pairs would encode) and --sims-per-micro packs several sims into one micro-step.
+With the cache: --history H trains [H, 1, s] (onestep.py: frames t - (H-1) s .. t -> t + s, frames before 0 = frame 0);
+--strides S1 S2 .. trains one model on several strides with the stride as a conditioning scalar "dt" (Δt, not the
+absolute time; validation at --stride); --pushforward-frac takes the unrolled steps' start frames from the cache.
 
     MAGI_DATASET=srba accelerate launch --multi_gpu --num_processes 4 -m magi_finetuning.train.train_onestep \\
         --stride 10 --vae-ckpt <single-frame vae_best> --ckpt-dir <scratch> --out <outputs> --steps N
@@ -115,6 +118,12 @@ def parse_args():
                         "where missing): training reads latents instead of encoding frames every step")
     p.add_argument("--sims-per-micro", type=int, default=1,
                    help="sims per micro-step (needs --latent-cache); the effective batch stays 32 sims")
+    p.add_argument("--val-sampler-steps", type=int, default=4, help="sampler steps of the validation rollouts")
+    p.add_argument("--history", type=int, default=1,
+                   help="H > 1 (needs --latent-cache): [H, 1, s], the H frames t - (H-1) s, ..., t as context")
+    p.add_argument("--strides", type=int, nargs="+", default=None,
+                   help="Δt conditioning (needs --latent-cache): each pair's stride drawn from these, given to the model "
+                        "as the scalar dt; --stride is the validation stride and must be one of them")
     args = p.parse_args()
     args.save_optimizer, args.no_save = False, False  # check_ckpt_dir / save helpers of train_full
     args.dataset = active().name
@@ -128,8 +137,14 @@ def parse_args():
         raise ValueError("--time-features needs --time-scalar")
     if args.d4 and active().name != "euler":
         raise ValueError("--d4 is Euler's symmetry group (SRBA: --mirror-y only)")
-    if args.latent_cache and (not args.d4_shock or args.pushforward_frac > 0 or args.time_scalar):
-        raise ValueError("--latent-cache: the 8 --d4-shock symmetries, without --pushforward-frac / --time-scalar")
+    if args.latent_cache and (not args.d4_shock or args.time_scalar or args.skip_starts):
+        raise ValueError("--latent-cache: the 8 --d4-shock symmetries, without --time-scalar / --skip-starts")
+    if (args.history > 1 or args.strides) and not args.latent_cache:
+        raise ValueError("--history / --strides need --latent-cache")
+    if args.latent_cache and args.pushforward_frac > 0 and (args.history > 1 or args.strides):
+        raise ValueError("--pushforward-frac with --latent-cache: one stride, --history 1")
+    if args.strides and args.stride not in args.strides:
+        raise ValueError(f"--stride {args.stride} (validation) must be one of --strides {args.strides}")
     if args.sims_per_micro > 1 and not args.latent_cache:
         raise ValueError("--sims-per-micro > 1 needs --latent-cache")
     if args.arch and args.lora_rank:
@@ -145,9 +160,11 @@ def scalar_spec(args):
     """(names, ranges) of the conditioning embedding; recorded in args.yaml for loading the checkpoints."""
     spec = active()
     shock = ["shock_dx", "shock_dy"] if args.d4_shock else []
-    names = list(spec.scalars) + shock + (["frame"] if args.time_scalar else [])
+    strides = getattr(args, "strides", None)  # Δt: the stride (frames between context and target)
+    names = list(spec.scalars) + shock + (["frame"] if args.time_scalar else []) + (["dt"] if strides else [])
     ranges = {**{k: list(v) for k, v in spec.scalar_ranges.items()}, **{k: [-1.0, 1.0] for k in shock},
-              **({"frame": list(TIME_RANGE)} if args.time_scalar else {})}
+              **({"frame": list(TIME_RANGE)} if args.time_scalar else {}),
+              **({"dt": [0.0, float(max(strides))]} if strides else {})}
     return names, ranges
 
 
@@ -215,7 +232,7 @@ def run(args):
     cache = cache_conditioning = None
     if args.latent_cache:
         cache = load_latent_cache(accelerator, args, spec, base, train_indices, vae, normalization)
-        cache_conditioning = [spec.conditioning(base.ids[i]) for i in train_indices]
+        cache_conditioning = torch.tensor([spec.conditioning(base.ids[i]) for i in train_indices], device="cuda")
 
     out = Path(args.out)
     checkpoint_dir = Path(args.ckpt_dir)
@@ -278,19 +295,22 @@ def run(args):
     for batch in batches:
         micro_batches_done += 1
         if cache is not None:
-            context, target, scalars = sample_cached_pairs(batch["row"], cache, cache_conditioning, scale, args)
+            context, target, scalars, where = sample_cached_pairs(batch["row"], cache, cache_conditioning, scale, args)
+            if args.pushforward_frac > 0:
+                context = pushforward_cached(accelerator.unwrap_model(model), cache, where, context, scalars, scale,
+                                             clean_t, args)
         else:
             context, target, scalars, x, starts = sample_pairs(batch, spec, normalization, vae, scale, args)
-        if args.pushforward_frac > 0:
-            context = pushforward_context(accelerator.unwrap_model(model), vae, x, starts, context, scalars, scale,
-                                          clean_t, args)
+            if args.pushforward_frac > 0:
+                context = pushforward_context(accelerator.unwrap_model(model), vae, x, starts, context, scalars, scale,
+                                              clean_t, args)
         noisy, times, clean, noise = training_inputs(context, target, args.shift)
         with accelerator.accumulate(model):
             with torch.autocast("cuda", dtype=torch.bfloat16):
                 num_pairs = context.shape[0]  # --pairs x sims per micro-step
-                velocity = model(noisy, times, chunk_scalars(scalars), 2 * num_pairs, LATENT_TOKENS,
-                                 pair_kv_range(num_pairs))
-            loss = onestep_loss(velocity, clean, noise)
+                velocity = model(noisy, times, chunk_scalars(scalars, args.history), (args.history + 1) * num_pairs,
+                                 LATENT_TOKENS, pair_kv_range(num_pairs, history=args.history))
+            loss = onestep_loss(velocity, clean, noise, args.history)
             accelerator.backward(loss)
             grad_norm = accelerator.clip_grad_norm_(trainable, FULL_FT["max_grad_norm"]) if accelerator.sync_gradients else None
             optimizer.step()
@@ -411,22 +431,58 @@ def load_latent_cache(accelerator, args, spec, base, train_indices, vae, normali
     return cache
 
 
+SHOCK_DIRECTIONS = torch.tensor([shock_direction(s) for s in SHOCK_SYMMETRIES])  # (8, 2), SHOCK_SYMMETRIES order
+
+
 def sample_cached_pairs(rows, cache, conditioning, scale, args):
-    """A micro-step's sims (rows of the latent cache) -> --pairs pairs each, as sample_pairs: each sim under one of the 8
-    symmetries (drawn on the GPU), starts by draw_starts. Returns (context (P, 16, 1, h, w), target, scalars (P, n))."""
-    contexts, targets, scalars = [], [], []
-    last_start = cache.shape[2] - 1 - args.stride
-    for row in rows.tolist():
-        k = int(torch.randint(0, len(SHOCK_SYMMETRIES), (), device="cuda"))
-        starts = draw_starts(args, last_start, args.pairs)
-        latents = cache[row, k]  # (T, 16, h, w)
-        contexts.append(latents[starts])
-        targets.append(latents[starts + args.stride])
-        scalars.append(torch.tensor([conditioning[row] + shock_direction(SHOCK_SYMMETRIES[k])],
-                                    device="cuda").expand(args.pairs, -1))
-    def scaled(parts):
-        return torch.cat(parts)[:, :, None].float() * scale
-    return scaled(contexts), scaled(targets), torch.cat(scalars)
+    """A micro-step's sims (rows of the latent cache) -> --pairs groups each, as sample_pairs: each sim under one of the
+    8 symmetries; per pair a stride (--strides, else --stride) and a start t uniform in 0..T-1-stride (frame 0 with
+    probability --start0-frac); context = frames t - (H-1) stride, ..., t (clamped at frame 0), target t + stride.
+    All draws on the GPU. Returns (context (P, 16, H, h, w), target (P, 16, 1, h, w), scalars (P, n),
+    where = (rows, symmetries, starts, strides) per pair)."""
+    n = len(rows) * args.pairs
+    rows = rows.to(cache.device).repeat_interleave(args.pairs)
+    symmetry = torch.randint(0, len(SHOCK_SYMMETRIES), (len(rows) // args.pairs,), device="cuda")
+    symmetry = symmetry.repeat_interleave(args.pairs)
+    if args.strides:
+        options = torch.tensor(args.strides, device="cuda")
+        strides = options[torch.randint(0, len(options), (n,), device="cuda")]
+    else:
+        strides = torch.full((n,), args.stride, device="cuda")
+    last_start = cache.shape[2] - 1 - strides
+    starts = (torch.rand(n, device="cuda") * (last_start + 1)).long().clamp(max=last_start)
+    starts = torch.where(torch.rand(n, device="cuda") < args.start0_frac, 0, starts)
+    back = torch.arange(args.history - 1, -1, -1, device="cuda")  # oldest first
+    frames = (starts[:, None] - strides[:, None] * back).clamp(min=0)  # (P, H)
+    context = cache[rows[:, None], symmetry[:, None], frames]  # (P, H, 16, h, w)
+    target = cache[rows, symmetry, starts + strides][:, None]  # (P, 1, 16, h, w)
+    scaled = lambda z: z.transpose(1, 2).float() * scale  # -> (P, 16, H, h, w)
+    scalars = [conditioning[rows], SHOCK_DIRECTIONS.to(cache.device)[symmetry]]
+    if args.strides:
+        scalars.append(strides[:, None].float())
+    return scaled(context), scaled(target), torch.cat(scalars, dim=1).float(), (rows, symmetry, starts, strides)
+
+
+def pushforward_cached(model, cache, where, context, scalars, scale, clean_t, args):
+    """pushforward_context with the unrolled steps' start frames from the latent cache (one stride, history 1). The
+    rollout batch is padded to a multiple of 16 pairs (repeating picked ones) so torch.compile sees few shapes."""
+    from magi_finetuning.onestep import rollout
+
+    rows, symmetry, starts, _ = where
+    depth = int(torch.randint(1, args.pushforward_depth + 1, (), device="cuda"))
+    use = (torch.rand(len(starts), device="cuda") < args.pushforward_frac) & (starts >= depth * args.stride)
+    picked = use.nonzero()[:, 0]
+    m = len(picked)
+    if m == 0:
+        return context
+    padded = picked[torch.arange(min(-(-m // 16) * 16, len(starts)), device="cuda") % m]
+    earlier = cache[rows[padded], symmetry[padded], starts[padded] - depth * args.stride][:, :, None].float() * scale
+    with torch.no_grad():
+        own = rollout(model, earlier, scalars[padded], depth, args.stride, num_steps=args.pushforward_sampler_steps,
+                      shift=5.0, clean_t=clean_t)  # (m', 16, depth, h, w)
+    context = context.clone()
+    context[picked] = own[:m, :, -1:].to(context.dtype)
+    return context
 
 
 class EMA:
@@ -520,7 +576,8 @@ def load_val(spec, split, args, normalization):
         sample = base[base.ids.index(sim_id)]
         fields = torch.stack([sample[c][keep] for c in spec.channels])[None].cuda().float()
         frames.append(normalization.apply(fields))
-        scalars.append(spec.conditioning(sim_id) + ([1.0, 0.0] if args.d4_shock else []))  # val: shock along +x
+        scalars.append(spec.conditioning(sim_id) + ([1.0, 0.0] if args.d4_shock else [])  # val: shock along +x
+                       + ([float(args.stride)] if args.strides else []))  # Δt: the validation stride
     return {"frames": torch.cat(frames), "scalars": torch.tensor(scalars, device="cuda"), "ids": ids}
 
 
@@ -533,8 +590,9 @@ def validate(model, vae, val, args, scale, clean_t) -> list[float]:
 
     start = torch.cat([encode_frames(vae, f[None], [0], scale) for f in val["frames"]])
     steps_ahead = max(SCORE_FRAMES) // args.stride
-    latents = rollout(model, start, val["scalars"], steps_ahead, args.stride, num_steps=4, shift=5.0, clean_t=clean_t,
-                      time_scalar=args.time_scalar)  # (N, 16, K, h, w): frames stride, 2 stride, ...
+    latents = rollout(model, start, val["scalars"], steps_ahead, args.stride, num_steps=args.val_sampler_steps, shift=5.0,
+                      clean_t=clean_t,
+                      time_scalar=args.time_scalar, history=args.history)  # (N, 16, K, h, w): frames s, 2 s, ...
     wanted = [k // args.stride - 1 for k in SCORE_FRAMES]
     per_sim = []
     for i in range(latents.shape[0]):

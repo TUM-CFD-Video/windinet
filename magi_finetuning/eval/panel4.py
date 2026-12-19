@@ -169,7 +169,7 @@ def write_video(data, frames, channels, title, path: Path, fps: float = 3.0):
                 ax.set_title(LABELS[src], fontsize=11)
         axes[c, 0].set_ylabel(ch)
         images.append(row)
-    sup = fig.suptitle("", fontsize=11)
+    sup = fig.suptitle(f"{title}, frame {frames[-1]}", fontsize=11)  # the full text, so tight_layout leaves room for it
     fig.tight_layout()
     fig.canvas.draw()
     size = fig.canvas.get_width_height()
