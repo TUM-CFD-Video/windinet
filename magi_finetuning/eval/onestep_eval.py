@@ -55,6 +55,9 @@ def main():
     p.add_argument("--stride", type=int, default=None,
                    help="roll out with this stride (default: the run's); another one only for a Δt model (train_onestep "
                         "--strides); scored on its predicted frames within 10..90")
+    p.add_argument("--subset-frames", nargs="*", type=int, default=[],
+                   help="also score the single rollout, 8-way median and mean on only these predicted frames (row "
+                        "'subset'), e.g. 20 40 60 80 to compare models of different strides on the same true frames")
     args = p.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -104,6 +107,8 @@ def main():
     mine = sorted(keep, key=lambda i: dataset.ids[i] not in videos)[args.shard::args.num_shards]
     steps = (spec.num_frames - 1) // stride  # SRBA (93 frames): 9 steps of 10 -> frames 10..90
     frames = [stride * (k + 1) for k in range(steps)]
+    if not set(args.subset_frames) <= set(frames):
+        raise ValueError(f"--subset-frames {args.subset_frames}: not all predicted (stride {stride}: {frames})")
     score_frames = [f for f in frames if 10 <= f <= 90]  # stride 10: frames 10, 20, ..., 90 (SCORE_FRAMES)
     picked = [frames.index(f) for f in score_frames]
     if args.panel_sims and history > 1:
@@ -186,6 +191,16 @@ def main():
                     row["fine"] = {name: fine_power_ratio(q[:, :, picked].clamp(-1, 1), target)
                                    for name, q in (("single", pred), ("median", med), ("mean", ens))}
                     row["crps"] = crps_ensemble(torch.stack([q[:, :, picked] for q in preds]).clamp(-1, 1), target)
+                    # Lars's LDE and front shift (eval/lars_metrics.py), on the scored frames as one trajectory
+                    row["lars"] = {name: lars_detail(q.clamp(-1, 1), target) for name, q in
+                                   (("single", pred[:, :, picked]), ("median", med[:, :, picked]),
+                                    ("mean", ens[:, :, picked]), ("roundtrip", rt))}
+            if args.subset_frames:  # the same true frames for every model, whatever its stride
+                idx, sub_truth = [frames.index(f) for f in args.subset_frames], truth[n:n + 1, :, args.subset_frames]
+                sources = [("single", pred)] + ([("median", med), ("mean", ens)] if members else [])
+                row["subset"] = {"frames": args.subset_frames, **{
+                    name: benchmark_metrics(q[:, :, idx].clamp(-1, 1), sub_truth.clamp(-1, 1), ssim_fn)
+                    for name, q in sources}}
             if sim_id in dumps:
                 as16 = lambda f: f[0].cpu().numpy().astype(np.float16)
                 parts = {"truth": as16(truth[n:n + 1, :, [0] + frames]),
@@ -271,6 +286,14 @@ def fine_power_ratio(pred, truth, k_min: int = 32) -> list[float]:
     fine = torch.round(torch.hypot(*torch.meshgrid(kx, ky, indexing="ij"))) >= k_min
     power = lambda f: (torch.fft.fft2(f.float()).abs().pow(2) * fine).sum(dim=(0, 2, 3, 4))  # (C,)
     return (power(pred) / power(truth)).tolist()
+
+
+def lars_detail(pred, truth) -> dict:
+    """Lars's LDE and front shift (pixels) per channel of one sim: pred, truth (1, C, K, H, W) -> his [K, C, H, W]."""
+    from magi_finetuning.eval.lars_metrics import lde, shift
+
+    p, t = pred[0].transpose(0, 1).float(), truth[0].transpose(0, 1).float()
+    return {"lde": lde(p, t).tolist(), "shift": shift(p, t).tolist()}
 
 
 def crps_ensemble(members, truth) -> list[float]:
@@ -399,6 +422,10 @@ def detail_summary(rows, channels) -> dict:
            for name, key in keys.items()}
     crps = np.mean([r["crps"] for r in rows], axis=0)
     out["crps"] = {**{c: float(v) for c, v in zip(channels, crps)}, "mean": float(crps.mean())}
+    if "lars" in rows[0]:  # mean over sims per channel, then over channels (his lde_mean / shift_mean)
+        out["lars"] = {name: {m: {**{c: float(v) for c, v in zip(channels, np.mean([r["lars"][name][m] for r in rows], 0))},
+                                  "mean": float(np.mean([r["lars"][name][m] for r in rows]))} for m in ("lde", "shift")}
+                       for name in ("single", "median", "mean", "roundtrip")}
     return out
 
 
@@ -413,6 +440,15 @@ def detail_lines(rows, channels) -> list[str]:
                      + " | ".join(f"{d[name]['fine'][c]:.3f}" for c in shown) + " |")
     lines += ["", "CRPS of the 8 members (normalized units): mean " + f"{d['crps']['mean']:.4f}; "
               + ", ".join(f"{c} {d['crps'][c]:.4f}" for c in channels)]
+    if "lars" in d:
+        lines += ["", "Lars's detail metrics (eval/lars_metrics.py): LDE (0 = the truth's local detail) and front shift (px).",
+                  "", "| | LDE mean | " + " | ".join(f"LDE {c}" for c in channels) + " | front shift mean (px) |",
+                  "|---|---|" + "---|" * len(channels) + "---|"]
+        for name, label in (("single", "single rollout"), ("median", "8-way per-pixel median"), ("mean", "8-way mean"),
+                            ("roundtrip", "VAE round trip")):
+            x = d["lars"][name]
+            lines.append(f"| {label} | {x['lde']['mean']:.4f} | " + " | ".join(f"{x['lde'][c]:.4f}" for c in channels)
+                         + f" | {x['shift']['mean']:.2f} |")
     return lines
 
 

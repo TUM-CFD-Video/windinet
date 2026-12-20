@@ -21,6 +21,12 @@ One sample = 96 consecutive frames of a trajectory (MAGI needs 4 chunks of 24), 
 --train io: only the two channel layers (patch_embed.proj, last_layer); everything else frozen.
 --train adapter: the stock RGB VAE with windinet's 1x1 adapters around it (vae.load_vae_with_adapters);
     the encoder is frozen, so trained: input adapter (4 -> 3), whole decoder, output adapter (3 -> 4).
+--train decoder: only the decoder of a trained VAE (--init-from, same normalization); the encoder, and so the latent
+    space, stay exactly as they were, so every DiT trained on that VAE's latents can use the new decoder unchanged
+    (onestep_eval --vae-ckpt). Saved whole, like --train full.
+--lde-weight W: adds W x Lars's local detail-energy error (eval/lars_metrics.py; per field, the local amplitude of the
+    detail below a 2 px blur, compared with the truth's) to the loss; validation then also reports val LDE, and the
+    checkpoint kept is the one with the lowest val VRMSE + W x val LDE (W = 0: val VRMSE, as before).
 
 Normalization: --stats (yaml), --log-fields (e.g. density pressure: normalize log(x)) and --clip (one value, or
 one per channel); stored in every checkpoint's metadata, so the DiT and evaluation always use the VAE's own
@@ -78,10 +84,12 @@ from magi_finetuning.utils.resume import EpochShuffle, batches_from, restore_rng
 from magi_finetuning.utils.runtime import JobTimer, check_ckpt_dir, init_distributed, shutdown
 from magi_finetuning.vae import (build_vae, enable_vae_gradient_checkpointing, load_trained_vae, reconstruct,
                                  reconstruct_frames, repeat_frames, vae_mode_of)
+from magi_finetuning.eval.lars_metrics import gauss, lde
 from windinet.losses import SSIMLoss, h1_seminorm_loss, rmse_loss, vrms_per_channel
 
-LOSS_WEIGHTS = {"rmse": 1.0, "vrmse": 1.0, "l1": 1.0, "h1": 50.0, "ssim": 0.0, "sds": 0.0}  # sds: --sds-weight (Weihao: 0.01);
-# only one of rmse / vrmse / l1 is computed (--recon-loss); h1: --h1-weight
+LOSS_WEIGHTS = {"rmse": 1.0, "vrmse": 1.0, "l1": 1.0, "h1": 50.0, "ssim": 0.0, "sds": 0.0, "lde": 0.0}
+# sds: --sds-weight (Weihao: 0.01); only one of rmse / vrmse / l1 is computed (--recon-loss); h1: --h1-weight;
+# lde: --lde-weight
 EFFECTIVE_BATCH = 32
 SEED = 42
 MAX_GRAD_NORM = 5.0
@@ -94,9 +102,10 @@ def parse_args():
     p.add_argument("--out", default=str(OUTPUTS / "vae"), help="args and small files (on SCRATCH)")
     p.add_argument("--ckpt-dir", default=None,
                    help="checkpoints + resume state; required for --train full, never under home/IG_work")
-    p.add_argument("--train", choices=["full", "io", "adapter"], default="full",
+    p.add_argument("--train", choices=["full", "io", "adapter", "decoder"], default="full",
                    help="full: whole encoder + decoder (Weihao); io: only the two channel layers; "
-                        "adapter: frozen encoder, 4->3 / 3->4 adapters + decoder")
+                        "adapter: frozen encoder, 4->3 / 3->4 adapters + decoder; "
+                        "decoder: a trained VAE's decoder only (--init-from), its latent space unchanged")
     p.add_argument("--init", choices=["zeros", "mean", "random"], default="zeros",
                    help="how the new pressure channel starts (full/io; adapters always start as identity)")
     p.add_argument("--stats", default=None, help="normalization statistics (yaml); default: the dataset's")
@@ -134,6 +143,8 @@ def parse_args():
                    help="rmse: pooled over all fields (Weihao); vrmse_per_channel: per field / its variance, then "
                         "mean; l1: mean absolute error (MAGI-1's VAE loss)")
     p.add_argument("--h1-weight", type=float, default=LOSS_WEIGHTS["h1"], help="weight of the H1 gradient term")
+    p.add_argument("--lde-weight", type=float, default=LOSS_WEIGHTS["lde"],
+                   help="weight of the local detail-energy error (Lars's LDE); also selects on val VRMSE + W x val LDE")
     p.add_argument("--decoder-extra-channels", type=int, default=0,
                    help="K > 0: each output pixel from 4 + K decoder values instead of MAGI's 4 (full/io only)")
     p.add_argument("--decoder-refine-channels", type=int, default=0,
@@ -163,6 +174,10 @@ def parse_args():
         raise ValueError("--d4-shock is SRBA's symmetry group, single-frame mode (--frames-per-sim) only")
     if args.frames_per_sim and args.sds_weight > 0 and not args.sds_teacher:
         raise ValueError("--frames-per-sim: no SDS (its teacher is the video DiT); pass --sds-weight 0")
+    if args.train == "decoder" and not args.init_from:
+        raise ValueError("--train decoder retrains the decoder of a trained VAE: pass --init-from")
+    if args.lde_weight and not args.frames_per_sim:
+        raise ValueError("--lde-weight: single-frame mode (--frames-per-sim) only")
     if args.clip_frames % 48:
         raise ValueError("--clip-frames must be a multiple of 48 (16-frame VAE tiles and 24-frame DiT chunks)")
     spec = active()
@@ -182,6 +197,14 @@ def parse_args():
         ours = (vae_mode(args), args.decoder_extra_channels, args.decoder_refine_channels)
         if theirs != ours:  # the saved checkpoints must describe the architecture they hold
             raise ValueError(f"--init-from {args.init_from} is (mode, extra, refine) {theirs}, this run {ours}")
+        if args.train == "decoder":  # the frozen encoder's latents mean the same only for the same normalized fields
+            norm = json.loads(saved.get("normalization", "{}"))
+            clip = args.clip[0] if len(args.clip) == 1 else list(args.clip)
+            same = (Path(norm.get("stats_file", "")).resolve() == Path(args.stats).resolve()
+                    and list(norm.get("log_fields", [])) == list(args.log_fields) and norm.get("clip") == clip)
+            if not same:
+                raise ValueError(f"--train decoder: normalization {norm} of {args.init_from} differs from this run's "
+                                 f"(stats {args.stats}, log fields {args.log_fields}, clip {clip})")
     return args
 
 
@@ -191,7 +214,7 @@ def run(args):
     num_gpus = int(os.environ.get("WORLD_SIZE", "1"))
     accelerator = init_distributed(EFFECTIVE_BATCH // num_gpus)
     set_seed(SEED, device_specific=True)
-    loss_weights = {**LOSS_WEIGHTS, "sds": args.sds_weight, "h1": args.h1_weight}
+    loss_weights = {**LOSS_WEIGHTS, "sds": args.sds_weight, "h1": args.h1_weight, "lde": args.lde_weight}
 
     # 2. Data (fixed gamma-stratified train/val split), normalization, the step count from --epochs
     train_set, eval_set, normalization = make_datasets(args)
@@ -245,7 +268,7 @@ def run(args):
 
     # 5. Training loop
     if args.eval_at_start and state["step"] == 0:  # the starting VAE (e.g. --init-from) on the val sims
-        evaluate(accelerator, vae, eval_set, normalization, 0, output_dir / "val_history.jsonl")
+        evaluate(accelerator, vae, eval_set, normalization, 0, output_dir / "val_history.jsonl", args.lde_weight)
     recent_losses = []
     steps_from = state["step"]
     timer.training_started()
@@ -273,8 +296,9 @@ def run(args):
         last_step_time = now
 
         if step == args.steps or step % args.eval_every == 0:
-            val_vrmse = evaluate(accelerator, vae, eval_set, normalization, step, output_dir / "val_history.jsonl")
-            keep_if_best(accelerator, vae, saving, step, val_vrmse, state)
+            val = evaluate(accelerator, vae, eval_set, normalization, step, output_dir / "val_history.jsonl",
+                           args.lde_weight)
+            keep_if_best(accelerator, vae, saving, step, val, state)
         if step >= args.steps:
             break
         if args.max_minutes is not None and all_gpus_out_of_time(start_time, args.max_minutes):
@@ -283,13 +307,14 @@ def run(args):
 
     save_weights(accelerator, vae, checkpoint_dir / "vae_last.safetensors", saving)
     if accelerator.is_main_process and state["step"] >= args.steps:  # read by data.check_vae_finished
+        selected = "best_val_vrmse" if not args.lde_weight else f"best_val_vrmse_plus_{args.lde_weight}_lde"
         (checkpoint_dir / "finished.json").write_text(json.dumps(
-            {"steps": state["step"], "best_step": state["best_step"], "best_val_vrmse": state["best_val"]}))
+            {"steps": state["step"], "best_step": state["best_step"], selected: state["best_val"]}))
     save_resume_state(accelerator, vae, optimizer, scheduler, state, checkpoint_dir)
     if accelerator.is_main_process:
         timer.record(checkpoint_dir / "timing.json", "vae", steps_from, state["step"], num_gpus)
     peak_gb = torch.cuda.max_memory_allocated() / 1e9
-    accelerator.print(f"done: step {state['step']}/{args.steps}, best val VRMSE {state['best_val']:.4f} "
+    accelerator.print(f"done: step {state['step']}/{args.steps}, best val {state['best_val']:.4f} "
                       f"at step {state['best_step']}, peak GPU memory {peak_gb:.1f} GB (rank 0)")
     shutdown(accelerator)
 
@@ -310,13 +335,15 @@ def prepare_output_dir(args, accelerator, num_train: int, loss_weights: dict) ->
 
 def choose_trainable(vae, mode: str):
     """full: everything; io: only the two channel layers; adapter: input adapter + decoder (with its
-    output adapter), the RGB encoder frozen. Everything else is frozen."""
+    output adapter), the RGB encoder frozen; decoder: the decoder only. Everything else is frozen."""
     vae.requires_grad_(mode == "full")
     if mode == "io":
         vae.encoder.patch_embed.proj.requires_grad_(True)
         vae.decoder.last_layer.requires_grad_(True)
     if mode == "adapter":
         vae.encoder.in_adapter.requires_grad_(True)
+        vae.decoder.requires_grad_(True)
+    if mode == "decoder":
         vae.decoder.requires_grad_(True)
     vae.eval()  # the VAE has no dropout/batch-norm, so this only makes the mode explicit
     return [p for p in vae.parameters() if p.requires_grad]
@@ -474,6 +501,18 @@ def reconstruction_losses(reconstruction, target, ssim_loss, recon_loss: str) ->
     return losses
 
 
+def lde_loss(reconstruction, target) -> torch.Tensor:
+    """Lars's local detail-energy error (eval/lars_metrics.lde) of one sample's frames, mean over fields, as a loss:
+    the same formula with the square root taken of (energy + 1e-12), so its gradient stays finite where a field is
+    flat (the metric itself keeps the plain root). reconstruction, target (1, C, T, H, W)."""
+    def amp(t):
+        return (gauss((t - gauss(t, 2.0)).square(), 8.0).clamp(min=0) + 1e-12).sqrt()
+
+    x_hat, x = reconstruction[0].transpose(0, 1).float(), target[0].transpose(0, 1).float()  # [T, C, H, W]
+    a_hat, a = amp(x_hat), amp(x).detach()
+    return ((a_hat - a).abs().sum((0, 2, 3)) / (a.sum((0, 2, 3)) + 1e-8)).mean()
+
+
 def sds_loss(latent, gamma, teacher, magi_config, shift: float) -> torch.Tensor:
     """Score distillation: MSE between the frozen teacher's velocity and the target (z - noise).
 
@@ -556,6 +595,8 @@ def training_micro_step(accelerator, vae, optimizer, trainable_params, target, g
         if args.frames_per_sim:  # each frame was decoded to 4: compare all with the frame
             target = repeat_frames(target)
         losses = reconstruction_losses(reconstruction, target, ssim_loss, args.recon_loss)
+        if loss_weights["lde"] > 0:
+            losses["lde"] = lde_loss(reconstruction, target)
         if teacher is not None and args.sds_teacher:
             losses["sds"] = sds_onestep_loss(latent, gamma, teacher, magi_config, args)
         elif teacher is not None:
@@ -579,15 +620,17 @@ def all_gpus_out_of_time(start_time: float, max_minutes: float) -> bool:
 # ---------------------------------------------------------------- evaluation, logging, saving
 
 @torch.no_grad()
-def evaluate(accelerator, vae, eval_set, normalization, step, history_file: Path) -> float:
+def evaluate(accelerator, vae, eval_set, normalization, step, history_file: Path, lde_weight: float = 0.0) -> tuple:
     """Val VRMSE of the reconstruction, per channel in normalized space, averaged over val sims, then
-    over channels (Weihao's checkpoint-selection metric). Computed on GPU 0, shared with all GPUs.
-    Each validation is also appended to history_file (<out>/val_history.jsonl), read by utils/vae_sweep.py."""
-    result = torch.zeros(1, device="cuda")
+    over channels (Weihao's checkpoint-selection metric); in single-frame mode also val LDE (Lars's, the same
+    averaging). Computed on GPU 0, shared with all GPUs. Returns (val VRMSE, val LDE or 0, selection score =
+    VRMSE + lde_weight x LDE). Each validation is also appended to history_file (<out>/val_history.jsonl, "mean" the
+    VRMSE as before), read by utils/vae_sweep.py."""
+    result = torch.zeros(3, device="cuda")
     if accelerator.is_main_process:
         dataset, indices = eval_set
         model = accelerator.unwrap_model(vae).magi_vae
-        per_sim = []
+        per_sim, lde_per_sim = [], []
         for index in indices:
             clip, _ = dataset[index]
             target = normalization.apply(clip[None].float().cuda())
@@ -598,17 +641,29 @@ def evaluate(accelerator, vae, eval_set, normalization, step, history_file: Path
                 else:
                     reconstruction, _ = reconstruct(model, target)
             per_sim.append(vrms_per_channel(reconstruction.float(), target).flatten())
+            if dataset.frames_per_sim:
+                lde_per_sim.append(lde(reconstruction[0].transpose(0, 1).float(), target[0].transpose(0, 1)))
         per_channel = torch.stack(per_sim).mean(dim=0)
         result[0] = per_channel.mean()
+        names = active().channels
         accelerator.print(f"[eval] step {step}  val VRMSE "
-                          + "  ".join(f"{name} {value:.4f}" for name, value in zip(active().channels, per_channel.tolist()))
-                          + f"  mean {result.item():.4f}")
+                          + "  ".join(f"{name} {value:.4f}" for name, value in zip(names, per_channel.tolist()))
+                          + f"  mean {result[0].item():.4f}")
+        record = {"step": step, **dict(zip(names, per_channel.tolist())), "mean": result[0].item()}
+        if lde_per_sim:
+            lde_channel = torch.stack(lde_per_sim).mean(dim=0)
+            result[1] = lde_channel.mean()
+            accelerator.print(f"[eval] step {step}  val LDE "
+                              + "  ".join(f"{name} {value:.4f}" for name, value in zip(names, lde_channel.tolist()))
+                              + f"  mean {result[1].item():.4f}")
+            record.update({f"lde_{name}": value for name, value in zip(names, lde_channel.tolist())},
+                          lde_mean=result[1].item())
+        result[2] = result[0] + lde_weight * result[1]
         accelerator.print(f"[eval] step {step}  {pressure_path(model)}")
-        record = {"step": step, **dict(zip(active().channels, per_channel.tolist())), "mean": result.item()}
         with open(history_file, "a") as history:
             history.write(json.dumps(record) + "\n")
     torch.distributed.broadcast(result, src=0)
-    return result.item()
+    return tuple(result.tolist())
 
 
 def pressure_path(vae) -> str:
@@ -634,7 +689,7 @@ def log_step(accelerator, step, recent_losses, grad_norm, scheduler, step_second
 
 
 def save_weights(accelerator, vae, path: Path, saving):
-    """io: only the two channel layers in fp32 (~4 MB). full: every VAE weight in bf16 (~1.2 GB).
+    """io: only the two channel layers in fp32 (~4 MB). full and decoder: every VAE weight in bf16 (~1.2 GB).
     adapter: the trained weights (input adapter, decoder, output adapter) in bf16. The metadata
     "vae_mode" tells vae.load_trained_vae which VAE to rebuild, "normalization" which normalization it
     was trained with (read by the DiT trainers and evaluation)."""
@@ -643,7 +698,7 @@ def save_weights(accelerator, vae, path: Path, saving):
     _, mode, normalization, architecture, (extra_channels, refine_channels) = saving
     model = accelerator.unwrap_model(vae).magi_vae  # names like "encoder.patch_embed.proj.weight"
     dtype = torch.float32 if mode == "io" else torch.bfloat16
-    keep = {"full": lambda name: True,
+    keep = {"full": lambda name: True, "decoder": lambda name: True,
             "io": lambda name: name.startswith(IO_LAYERS),
             "adapter": lambda name: name.startswith(("encoder.in_adapter.", "decoder."))}[mode]
     weights = {name: param.detach().to(dtype).cpu().contiguous()
@@ -656,15 +711,18 @@ def save_weights(accelerator, vae, path: Path, saving):
     accelerator.print(f"saved {len(weights)} tensors to {path}")
 
 
-def keep_if_best(accelerator, vae, saving, step: int, val_vrmse: float, state: dict):
-    """Overwrites vae_best.safetensors whenever val VRMSE improves; records it in best.json."""
-    if val_vrmse >= state["best_val"]:
+def keep_if_best(accelerator, vae, saving, step: int, val: tuple, state: dict):
+    """Overwrites vae_best.safetensors whenever the selection score (val VRMSE + W x val LDE, evaluate) improves;
+    records it in best.json."""
+    val_vrmse, val_lde, score = val
+    if score >= state["best_val"]:
         return
-    state["best_val"], state["best_step"] = val_vrmse, step
+    state["best_val"], state["best_step"] = score, step
     checkpoint_dir = saving[0]
     save_weights(accelerator, vae, checkpoint_dir / "vae_best.safetensors", saving)
     if accelerator.is_main_process:
-        (checkpoint_dir / "best.json").write_text(json.dumps({"step": step, "val_vrmse": val_vrmse}))
+        (checkpoint_dir / "best.json").write_text(json.dumps({"step": step, "val_vrmse": val_vrmse, "val_lde": val_lde,
+                                                              "selection": score}))
 
 
 def save_resume_state(accelerator, vae, optimizer, scheduler, state, checkpoint_dir: Path):
