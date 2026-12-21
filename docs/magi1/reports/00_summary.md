@@ -31,7 +31,7 @@ All numbers are VRMSE on frames 10, 20, …, 90 of the test set, rolled out from
 | 15 | Training the 118M model longer (30,000 steps) | **0.096** one rollout, **0.077** mean of 8; best SRBA model |
 | 16 | Deeper pushforward on the 118M model | 1 to 2% lower error, at 2.7× the training time |
 | 17 | Four input frames [4, 1, 10] | No gain at equal training |
-| 18 | One model for strides 5, 10 and 20 (Δt as input) | Follows Δt exactly; 8% worse at stride 10 |
+| 18 | One model for strides 5, 10 and 20 (Δt as input) | Follows Δt exactly; 8% worse at stride 10; stride 20 only 1% worse |
 | 19 | Local detail error (LDE) as a VAE decoder loss | More detail (LDE 6 to 22% lower), VRMSE 1 to 4% higher |
 
 ## Best models

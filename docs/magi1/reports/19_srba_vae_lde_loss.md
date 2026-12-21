@@ -29,18 +29,20 @@ Each cell is VRMSE / LDE, lower is better for both.
 | LDE weight 0.4 | 0.0483 / 0.185 | 0.0981 / 0.219 | 0.0776 / 0.147 |
 | LDE weight 0.6 | 0.0490 / **0.178** | 0.0986 / **0.212** | 0.0780 / **0.146** |
 
-![Density at frame 90 of the Mach 2.1, 5-bubble simulation: truth and decoders with LDE weight 0, 0.2 and 0.6](figures/srba_vae_lde_frame90.png)
+![Density at frame 90 of the Mach 2.1, 5-bubble simulation: the true frame and the model's prediction, each decoded with LDE weight 0, 0.2 and 0.6](figures/srba_vae_lde_frame90.png)
 
-*Density at frame 90 of the Mach 2.1, 5-bubble simulation. The true frame is encoded once and decoded by each
-decoder, so this shows the decoder alone, not a model prediction.*
+*Density at frame 90 of the Mach 2.1, 5-bubble simulation. Top: the true frame, encoded once and decoded by each
+decoder (the decoder alone). Bottom: one rollout of the 118M model of report 15, decoded by each decoder.*
 
 ## What we learned
 
 - **The loss works, at a small cost in accuracy.** At weight 0.2, LDE falls by 6% for one rollout and 17% for the
   mean of 8 against the control. VRMSE rises by 2.7% and 0.9%, and is worse on all 60 simulations.
 - **0.2 is the best trade-off.** Higher weights lower LDE only a little further and cost more accuracy.
-- **In the pictures the gain is modest.** Edges and thin filaments get sharper, but the smallest broken-up specks
-  of the truth are missing for every decoder.
+- **In the pictures the gain is modest,** for the true frame and for a prediction alike. Edges and thin filaments
+  get sharper, but the smallest specks of the truth are missing for every decoder, and no decoder can move a
+  misplaced bubble. On the prediction shown, weight 0.2 lowers LDE by 8% (velocity y) to 34% (pressure) at 2%
+  higher VRMSE.
 - **It helps where there is detail to recover.** For one rollout at weight 0.2, LDE falls by 18% at Mach 2.1 but
   rises by 3% at Mach 1.3. Density, velocity x and pressure improve; velocity y gets worse on average (0.326 to
   0.365), mostly at Mach 1.3, where it has little fine detail.
@@ -50,8 +52,5 @@ decoder, so this shows the decoder alone, not a model prediction.*
 
 ## Code
 
-`magi_finetuning/train/train_vae.py --train decoder --init-from <VAE> --lde-weight W` trains a
-decoder.
-
-`magi_finetuning/eval/onestep_eval.py --vae-ckpt <new VAE> --ensemble-d4 --detail-metrics` scores a
-model with it.
+`magi_finetuning/train/train_vae.py --train decoder --init-from <VAE> --lde-weight W` trains a decoder;
+`magi_finetuning/eval/onestep_eval.py --vae-ckpt <new VAE> --ensemble-d4 --detail-metrics` scores a model with it.
