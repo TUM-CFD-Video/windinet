@@ -54,3 +54,12 @@ decoder (the decoder alone). Bottom: one rollout of the 118M model of report 15,
 
 `magi_finetuning/train/train_vae.py --train decoder --init-from <VAE> --lde-weight W` trains a decoder;
 `magi_finetuning/eval/onestep_eval.py --vae-ckpt <new VAE> --ensemble-d4 --detail-metrics` scores a model with it.
+
+<!-- Jupiter only: build_reports.sh leaves everything from this line on out of the PDFs -->
+## Videos on Jupiter
+
+Mach 2.1, 5-bubble simulation unless named; truth, prediction and error of each field, frame by frame.
+
+- Decoder with LDE weight 0 (control): `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/19_lde_weight_0.mp4`
+- LDE weight 0.2: `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/19_lde_weight_0.2.mp4`
+- LDE weight 0.6: `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/19_lde_weight_0.6.mp4`

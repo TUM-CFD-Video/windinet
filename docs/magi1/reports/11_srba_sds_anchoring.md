@@ -50,3 +50,12 @@ A weight of 0.005 equals the paper's β = 0.01 for wind data, because our loss i
 
 - `magi_finetuning/train/train_vae.py --sds-weight --sds-teacher --sds-mix 0.5 --sds-noise-floor`.
 - Example job: `jobs/jupiter/magi1/srba_vae_sds.sbatch`.
+
+<!-- Jupiter only: build_reports.sh leaves everything from this line on out of the PDFs -->
+## Videos on Jupiter
+
+Mach 2.1, 5-bubble simulation unless named; truth, prediction and error of each field, frame by frame.
+
+- Control VAE: `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/11_control.mp4`
+- DPA VAE: `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/11_dpa.mp4`
+- DPA × 10 VAE: `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/11_dpa_x10.mp4`

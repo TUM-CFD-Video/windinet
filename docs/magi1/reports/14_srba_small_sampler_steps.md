@@ -48,3 +48,11 @@ Top: one rollout. Bottom: median of 8.*
 
 `magi_finetuning/eval/onestep_eval.py --sampler-steps N --ensemble-d4 --detail-metrics`, then
 `magi_finetuning/eval/sampler_steps.py` for the table, the zoom panels and side-by-side videos.
+
+<!-- Jupiter only: build_reports.sh leaves everything from this line on out of the PDFs -->
+## Videos on Jupiter
+
+Mach 2.1, 5-bubble simulation unless named; truth, prediction and error of each field, frame by frame.
+
+- One rollout, 4 / 32 / 64 sampler steps side by side: `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/14_one_rollout_by_steps.mp4`
+- Median of 8, 4 / 32 / 64 sampler steps side by side: `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/14_median_of_8_by_steps.mp4`

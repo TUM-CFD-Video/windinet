@@ -33,15 +33,24 @@ more history frames, and Δt conditioning.
 | **118M from scratch** | **0.115** | 0.101 / 0.109 / 0.134 | **0.092** |
 | VAE round trip | 0.046 | | |
 
-## What we learned
+Speed on one GPU (NVIDIA GH200):
+
+| Model | 30 rollouts at once | Per simulation | Training step (512 pairs, 4 GPUs) |
+|------------------------------------|-------------------|--------------|---------------------------------|
+| 4.5B (report 12) | 42 s | 1.4 s | 23 s (33 s with pushforward) |
+| **118M from scratch** | **3 s** | **0.1 s** | **0.25 s** |
+| 118M, 4 frames of history (report 17) | 4 s | 0.13 s | – |
+
+A rollout goes from frame 0 to frame 90: encode frame 0, 9 model calls of 4 sampler steps, decode the 9 frames.
+Times are from the validation during training, in whole seconds.
 
 - **The small model is better, not just as good.**
   - One rollout: 0.115 against 0.145 for the 4.5B control, about 20% lower error. Mean of 8: 0.092 against
     0.111, about 16% lower.
   - It wins on 58 of the 60 test simulations for one rollout and on all 60 for the mean of 8.
 - **Pretraining on natural video does not help here,** as Lars found for Wan.
-- **It is much faster.** 30 validation rollouts with decoding take 3 s instead of 42 s; training steps take
-  0.25 s instead of 22 s.
+- **It is about 14× faster to run and 90× faster to train.** Pruning gave much less: Lars's Wan cut to half its
+  parameters ran only 1.28× faster in the model and 2–5% faster for a whole rollout, where the VAE dominates.
 - **The direction input works:** rollouts in all 8 orientations score the same (0.116 on average).
 - **Mach 2.1 is still the hardest case** (0.134).
 - **Caveats:** one run with one setting and no tuning. Validation was still improving slowly at the end (best at
@@ -54,3 +63,13 @@ more history frames, and Δt conditioning.
 `magi_finetuning/train/train_onestep.py --arch s12x768 --ema 0.999 --lr 2e-4 --warmup 500 --steps 10000 --tf32
 --compile --latent-cache <dir> --sims-per-micro 8 --d4-shock --start0-frac 0.3`, with `MAGI_DATASET=srba`. Model
 sizes: `SMALL_DITS` in `magi_finetuning/dit.py`; batched attention: `magi_finetuning/compat.py`.
+
+<!-- Jupiter only: build_reports.sh leaves everything from this line on out of the PDFs -->
+## Videos on Jupiter
+
+Mach 2.1, 5-bubble simulation unless named; truth, prediction and error of each field, frame by frame.
+
+- Mach 1.3, 1 bubble: `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/13_mach1.3_1_bubble.mp4`
+- Mach 1.7, 3 bubbles: `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/13_mach1.7_3_bubbles.mp4`
+- Mach 2.1, 5 bubbles: `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/13_mach2.1_5_bubbles.mp4`
+- Mach 2.1, average of 8 rollouts (outliers dropped): `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/13_mach2.1_average_of_8.mp4`

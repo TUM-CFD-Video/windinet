@@ -37,11 +37,13 @@ to_pdf() {  # <md> <pdf>: prints the page count and any missing characters
 }
 
 cd "${SRC}"
+# A report may end with a section for us only (paths on Jupiter), from a "<!-- Jupiter only" line on: not in the PDFs.
+local_md=$(mktemp -d)
 for md in [0-9][0-9]_*.md; do
-    to_pdf "${md}" "${OUT}/${md%.md}.pdf"
+    sed '/^<!-- Jupiter only/,$d' "${md}" > "${local_md}/${md}"
+    to_pdf "${local_md}/${md}" "${OUT}/${md%.md}.pdf"
 done
-all=$(mktemp -d)
-for md in [0-9][0-9]_*.md; do cat "${md}"; printf '\n\n\\newpage\n\n'; done > "${all}/all_reports.md"
-to_pdf "${all}/all_reports.md" "${SRC}/all_reports.pdf"
-rm -rf "${all}"
+for md in [0-9][0-9]_*.md; do cat "${local_md}/${md}"; printf '\n\n\\newpage\n\n'; done > "${local_md}/all_reports.md"
+to_pdf "${local_md}/all_reports.md" "${SRC}/all_reports.pdf"
+rm -rf "${local_md}"
 echo "per-report PDFs: ${OUT}"

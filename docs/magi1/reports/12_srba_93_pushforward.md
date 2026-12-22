@@ -46,3 +46,11 @@ data.
 
 `magi_finetuning/train/train_onestep.py --pushforward-frac 0.5 --pushforward-depth 2`, with
 `MAGI_DATASET=srba` (the trimmed data; `srba101` is the old version).
+
+<!-- Jupiter only: build_reports.sh leaves everything from this line on out of the PDFs -->
+## Videos on Jupiter
+
+Mach 2.1, 5-bubble simulation unless named; truth, prediction and error of each field, frame by frame.
+
+- Control: `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/12_control.mp4`
+- Pushforward: `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/12_pushforward.mp4`

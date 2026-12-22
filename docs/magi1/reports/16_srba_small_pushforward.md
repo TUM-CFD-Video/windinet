@@ -46,3 +46,11 @@ Fine detail of one rollout, as in report 14 (1 = all the truth's fine detail).
 
 `magi_finetuning/train/train_onestep.py --pushforward-frac 0.5 --pushforward-depth 4 --latent-cache <dir>` with
 the options of report 13 (with the latent cache the earlier frames come from the stored, pre-encoded frames).
+
+<!-- Jupiter only: build_reports.sh leaves everything from this line on out of the PDFs -->
+## Videos on Jupiter
+
+Mach 2.1, 5-bubble simulation unless named; truth, prediction and error of each field, frame by frame.
+
+- Control (15,000 steps): `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/16_control.mp4`
+- Pushforward (15,000 steps): `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/16_pushforward.mp4`

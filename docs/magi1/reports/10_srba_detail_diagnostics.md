@@ -52,3 +52,12 @@ On the whole test set:
 - Panels, spectra and videos: `magi_finetuning/eval/onestep_eval.py --panel-sims` (uses `eval/panel4.py`).
 - Single-frame probe: `magi_finetuning/eval/detail_probe.py`.
 - Sampler steps: `onestep_eval.py --sampler-steps`.
+
+<!-- Jupiter only: build_reports.sh leaves everything from this line on out of the PDFs -->
+## Videos on Jupiter
+
+Mach 2.1, 5-bubble simulation unless named; truth, prediction and error of each field, frame by frame.
+
+- One rollout, 4 sampler steps: `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/10_one_rollout_4_steps.mp4`
+- One rollout, 32 sampler steps: `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/10_one_rollout_32_steps.mp4`
+- Average of 8 rollouts (outliers dropped): `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/10_average_of_8.mp4`

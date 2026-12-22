@@ -59,3 +59,12 @@ On the same true frames 20, 40, 60 and 80:
 
 `magi_finetuning/train/train_onestep.py --strides 5 10 20 --stride 10 --latent-cache <dir>` (`--stride` is the
 validation stride); `magi_finetuning/eval/onestep_eval.py --stride 5` (or 20) rolls out at another stride.
+
+<!-- Jupiter only: build_reports.sh leaves everything from this line on out of the PDFs -->
+## Videos on Jupiter
+
+Mach 2.1, 5-bubble simulation unless named; truth, prediction and error of each field, frame by frame.
+
+- Stride 5: `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/18_stride_5.mp4`
+- Stride 10: `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/18_stride_10.mp4`
+- Stride 20: `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/18_stride_20.mp4`

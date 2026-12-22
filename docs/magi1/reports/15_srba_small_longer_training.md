@@ -53,3 +53,12 @@ The first two rows are the models of reports 12 and 13.
 --steps 20000` with the options of report 13.
 
 `jobs/jupiter/magi1/srba_packed_lanes.sbatch` ran reports 15 to 18 together on one node.
+
+<!-- Jupiter only: build_reports.sh leaves everything from this line on out of the PDFs -->
+## Videos on Jupiter
+
+Mach 2.1, 5-bubble simulation unless named; truth, prediction and error of each field, frame by frame.
+
+- One rollout, 10,000 vs 30,000 steps at 4 and 32 sampler steps: `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/15_10k_vs_30k_one_rollout.mp4`
+- Median of 8, the same: `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/15_10k_vs_30k_median_of_8.mp4`
+- 30,000 steps, one rollout with its error: `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/15_30k_one_rollout.mp4`

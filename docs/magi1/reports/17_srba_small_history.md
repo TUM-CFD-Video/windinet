@@ -45,3 +45,10 @@ The one-frame model is that of report 13. The hardest simulation is the Mach 2.1
 
 `magi_finetuning/train/train_onestep.py --history 4 --latent-cache <dir>` with the options of report 13; the
 grouping of frames and the attention ranges are in `magi_finetuning/onestep.py`.
+
+<!-- Jupiter only: build_reports.sh leaves everything from this line on out of the PDFs -->
+## Videos on Jupiter
+
+Mach 2.1, 5-bubble simulation unless named; truth, prediction and error of each field, frame by frame.
+
+- 4 frames of history: `/e/scratch/e-dev-2026d09-262/ig_work/magi1_outputs/srba/report_videos/17_history_4_frames.mp4`
